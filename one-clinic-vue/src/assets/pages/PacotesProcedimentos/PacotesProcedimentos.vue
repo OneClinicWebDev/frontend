@@ -374,20 +374,15 @@
                     <span>Categoria</span>
                     <span class="required-asterisk">*</span>
                   </label>
-                  <input
-                    id="catalogo-categoria"
-                    v-model.trim="form.categoria"
-                    name="categoria"
-                    type="text"
-                    class="form-control"
-                    required
-                    minlength="2"
-                    maxlength="100"
-                    placeholder="Ex: Facial, Corporal, Laser"
+                  <CategoriaSelect
+                    v-model="form.categoria"
+                    input-id="catalogo-categoria"
+                    :categorias="categoriasBD"
+                    :invalido="foiValidado && !form.categoria"
+                    :disabled="salvando"
+                    :criar="criarCategoria"
+                    :renomear="renomearCategoria"
                   />
-                  <span class="error-feedback"
-                    >Informe uma categoria com pelo menos 2 caracteres.</span
-                  >
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="catalogo-descricao">
@@ -456,6 +451,7 @@
                     class="btn-salvar"
                     :disabled="
                       salvando ||
+                      salvandoCategoria ||
                       (activeTab === 'pacotes' &&
                         procedimentosAtivos.length === 0 &&
                         !editing)
@@ -489,6 +485,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import api from "@/services/api";
 import { formatarDataHora } from "@/utils/datas";
+import CategoriaSelect from "./components/CategoriaSelect.vue";
 const activeTab = ref("procedimentos");
 const searchQuery = ref("");
 const modalOpen = ref(false);
@@ -506,6 +503,8 @@ const toast = ref({
 let toastTimer;
 const procedimentosBD = ref([]);
 const pacotesBD = ref([]);
+const categoriasBD = ref([]);
+const salvandoCategoria = ref(false);
 const formularioInicial = () => ({
   nome: "",
   preco: "",
@@ -608,11 +607,57 @@ const carregarPacotes = async () => {
   const response = await api.get("/api/modelos-pacote/");
   pacotesBD.value = obterLista(response.data).map(normalizarPacote);
 };
+const ordenarCategorias = (lista) =>
+  [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+const carregarCategorias = async () => {
+  const response = await api.get("/api/categorias/");
+  categoriasBD.value = ordenarCategorias(obterLista(response.data));
+};
+const criarCategoria = async (nome) => {
+  salvandoCategoria.value = true;
+  try {
+    const { data } = await api.post("/api/categorias/", { nome });
+    categoriasBD.value = ordenarCategorias([...categoriasBD.value, data]);
+    dispararToast("Categoria criada com sucesso.");
+    return data;
+  } finally {
+    salvandoCategoria.value = false;
+  }
+};
+const renomearCategoria = async (categoria, nome) => {
+  salvandoCategoria.value = true;
+  try {
+    const nomeAnterior = categoria.nome;
+    const { data } = await api.patch(`/api/categorias/${categoria.id}/`, { nome });
+    categoriasBD.value = ordenarCategorias(
+      categoriasBD.value.map((item) => (item.id === data.id ? data : item))
+    );
+    const chaveAnterior = nomeAnterior.toLowerCase();
+    const atualizarItem = (item) =>
+      item.categoria.toLowerCase() === chaveAnterior
+        ? { ...item, categoria: data.nome }
+        : item;
+    procedimentosBD.value = procedimentosBD.value.map(atualizarItem);
+    pacotesBD.value = pacotesBD.value.map(atualizarItem);
+    form.value = atualizarItem(form.value);
+    dispararToast("Categoria atualizada com sucesso.");
+    try {
+      await carregarProcedimentos();
+      await carregarPacotes();
+    } catch (error) {
+      dispararToast(obterMensagemErro(error), "error");
+    }
+    return data;
+  } finally {
+    salvandoCategoria.value = false;
+  }
+};
 const carregarDados = async () => {
   carregando.value = true;
   try {
     await carregarProcedimentos();
     await carregarPacotes();
+    await carregarCategorias();
   } catch (error) {
     dispararToast(obterMensagemErro(error), "error");
   } finally {
@@ -724,7 +769,7 @@ const recarregarAbaAtual = async () => {
   }
 };
 const saveItem = async () => {
-  if (salvando.value) return;
+  if (salvando.value || salvandoCategoria.value) return;
   if (formRef.value && !formRef.value.checkValidity()) {
     foiValidado.value = true;
     dispararToast("Preencha todos os campos obrigatórios corretamente.", "error");
