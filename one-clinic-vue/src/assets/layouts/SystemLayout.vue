@@ -7,12 +7,14 @@
         <router-view />
       </main>
     </div>
+    <Assistente />
   </div>
 </template>
 
 <script setup>
 import Sidebar from "./Components/Sidebar.vue";
 import Header from "./Components/Header.vue";
+import Assistente from "@/components/AssistenteCopiloto.vue";
 </script>
 
 <style scoped>
