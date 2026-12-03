@@ -14,8 +14,9 @@ defineEmits(["open-colaborador", "open-cliente"]);
       <span class="hero-tag">Acesso ao Portal</span>
       
       <h1 class="hero-title">
-        Bem-vindo à
-        <span class="hero-highlight">OneClinic</span>
+        Operação clínica de
+        <span class="hero-highlight">ponta a ponta</span>
+        em um só lugar.
       </h1>
       
       <p class="hero-description">
