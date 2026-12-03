@@ -205,7 +205,7 @@ const form = ref(preencherFormVazio());
 const normalizarTexto = (valor) =>
   String(valor ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("pt-BR")
     .trim();
 
@@ -778,7 +778,7 @@ Object.defineProperty(calendarOptions, "events", {
 
   min-height: 100vh;
   width: 100%;
-  background: #f8fafc;
+  background: transparent;
   color: #1e293b;
   font-family: "Inter", sans-serif;
 }
@@ -791,6 +791,10 @@ Object.defineProperty(calendarOptions, "events", {
   display: flex;
   flex-direction: column;
   gap: var(--agenda-space-xl);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .agenda-header-section {
