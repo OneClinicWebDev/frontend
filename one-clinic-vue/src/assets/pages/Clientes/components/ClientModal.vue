@@ -41,6 +41,27 @@
             <div class="form-content">
               <Transition name="fade-slide" mode="out-in">
                 <div v-if="activeTab === 'cadastro'" class="tab-pane" key="cadastro">
+                  <div v-if="rascunhoSalvoEm && !isDetalhes" class="aviso aviso-rascunho">
+                    <i class="pi pi-history"></i>
+                    <span>
+                      Recuperamos um rascunho não enviado, salvo em
+                      {{ formatarDataHora(new Date(rascunhoSalvoEm).toISOString()) }}.
+                    </span>
+                    <button type="button" class="aviso-acao" @click="descartarRascunho">
+                      Descartar rascunho
+                    </button>
+                  </div>
+                  <div
+                    v-if="pendenciasCadastro.length && mode !== 'criar'"
+                    class="aviso aviso-pendencia"
+                  >
+                    <i class="pi pi-exclamation-triangle"></i>
+                    <span>
+                      Cadastro incompleto. Falta preencher:
+                      {{ pendenciasCadastro.join(", ") }}.
+                    </span>
+                  </div>
+                  <div class="secao-form">Dados pessoais</div>
                   <div class="form-row">
                     <div class="form-group flex-1">
                       <label
@@ -52,7 +73,7 @@
                         required
                         minlength="3"
                         pattern=".{3,}"
-                        :disabled="isDetalhes"
+                        :disabled="isDetalhes || mode === 'editar'"
                         placeholder="Ex: João da Silva"
                       />
                       <span class="error-feedback"
@@ -63,7 +84,7 @@
                       <label>CPF <span class="required-asterisk">*</span></label>
                       <input
                         type="text"
-                        v-model="exibicaoCpf"
+                        :value="form.cpf"
                         @input="processarCpf"
                         required
                         pattern=".{14,14}"
@@ -76,10 +97,40 @@
                   </div>
                   <div class="form-row mt-3">
                     <div class="form-group flex-1">
+                      <label
+                        >Data de nascimento
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
+                      <input
+                        type="date"
+                        v-model="form.data_nascimento"
+                        :required="exigirCompleto"
+                        min="1900-01-02"
+                        :max="hoje"
+                        :disabled="isDetalhes || mode === 'editar'"
+                      />
+                      <span class="error-feedback"
+                        >Informe uma data de nascimento válida.</span
+                      >
+                      <span
+                        v-if="mode === 'editar'"
+                        style="
+                          display: block;
+                          margin-top: 4px;
+                          font-size: 12px;
+                          opacity: 0.7;
+                        "
+                        >Nome, CPF e nascimento são dados globais da pessoa e só ela
+                        altera, pelo próprio perfil.</span
+                      >
+                    </div>
+                    <div class="form-group flex-1">
                       <label>Telefone <span class="required-asterisk">*</span></label>
                       <input
                         type="text"
-                        v-model="exibicaoTelefone"
+                        :value="form.telefone"
                         @input="processarTelefone"
                         required
                         pattern=".{14,15}"
@@ -91,13 +142,34 @@
                         >O telefone deve conter o DDD e número válido.</span
                       >
                     </div>
+                  </div>
+                  <div class="form-row mt-3">
                     <div class="form-group flex-1">
-                      <label>CEP <span class="required-asterisk">*</span></label>
+                      <label>E-mail</label>
+                      <input
+                        type="email"
+                        v-model="form.email"
+                        maxlength="254"
+                        :disabled="isDetalhes"
+                        placeholder="nome@exemplo.com"
+                      />
+                      <span class="error-feedback">Informe um e-mail válido.</span>
+                    </div>
+                  </div>
+                  <div class="secao-form">Endereço</div>
+                  <div class="form-row">
+                    <div class="form-group flex-1">
+                      <label
+                        >CEP
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
                       <input
                         type="text"
-                        v-model="exibicaoCep"
+                        :value="form.cep"
                         @input="processarCep"
-                        required
+                        :required="exigirCompleto"
                         pattern=".{9,9}"
                         maxlength="9"
                         :disabled="isDetalhes"
@@ -106,25 +178,117 @@
                       <span class="error-feedback"
                         >O CEP deve conter os 8 números corretos.</span
                       >
+                      <span v-if="buscandoCep" class="dica-campo"
+                        >Buscando endereço...</span
+                      >
+                      <span v-else-if="avisoCep" class="dica-campo dica-alerta">{{
+                        avisoCep
+                      }}</span>
+                    </div>
+                    <div class="form-group flex-2">
+                      <label
+                        >Logradouro
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
+                      <input
+                        type="text"
+                        v-model="form.logradouro"
+                        :required="exigirCompleto"
+                        maxlength="200"
+                        :disabled="isDetalhes"
+                        placeholder="Rua, avenida..."
+                      />
+                      <span class="error-feedback">Informe o logradouro.</span>
                     </div>
                   </div>
                   <div class="form-row mt-3">
                     <div class="form-group flex-1">
-                      <label>Número <span class="required-asterisk">*</span></label>
+                      <label
+                        >Número
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
                       <input
                         type="text"
-                        :value="form.numero"
-                        @input="processarNumero"
-                        required
-                        pattern="\d{1,4}"
-                        maxlength="4"
+                        v-model="form.numero"
+                        :required="exigirCompleto"
+                        maxlength="20"
                         :disabled="isDetalhes"
-                        placeholder="Apenas números"
+                        placeholder="Ex: 120 ou S/N"
                       />
-                      <span class="error-feedback"
-                        >Campo obrigatório. Máximo 4 dígitos.</span
-                      >
+                      <span class="error-feedback">Informe o número (ou S/N).</span>
                     </div>
+                    <div class="form-group flex-1">
+                      <label>Complemento</label>
+                      <input
+                        type="text"
+                        v-model="form.complemento"
+                        maxlength="100"
+                        :disabled="isDetalhes"
+                        placeholder="Apto, bloco, sala..."
+                      />
+                    </div>
+                  </div>
+                  <div class="form-row mt-3">
+                    <div class="form-group flex-1">
+                      <label
+                        >Bairro
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
+                      <input
+                        type="text"
+                        v-model="form.bairro"
+                        :required="exigirCompleto"
+                        maxlength="100"
+                        :disabled="isDetalhes"
+                        placeholder="Bairro"
+                      />
+                      <span class="error-feedback">Informe o bairro.</span>
+                    </div>
+                    <div class="form-group flex-1">
+                      <label
+                        >Cidade
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
+                      <input
+                        type="text"
+                        v-model="form.cidade"
+                        :required="exigirCompleto"
+                        maxlength="100"
+                        :disabled="isDetalhes"
+                        placeholder="Cidade"
+                      />
+                      <span class="error-feedback">Informe a cidade.</span>
+                    </div>
+                    <div class="form-group flex-uf">
+                      <label
+                        >UF
+                        <span v-if="exigirCompleto" class="required-asterisk"
+                          >*</span
+                        ></label
+                      >
+                      <select
+                        v-model="form.uf"
+                        :required="exigirCompleto"
+                        :disabled="isDetalhes"
+                      >
+                        <option value="">UF</option>
+                        <option v-for="sigla in ufs" :key="sigla" :value="sigla">
+                          {{ sigla }}
+                        </option>
+                      </select>
+                      <span class="error-feedback">Selecione a UF.</span>
+                    </div>
+                  </div>
+                  <div class="secao-form">Situação</div>
+                  <div class="form-row">
                     <div class="form-group flex-1">
                       <label
                         >Status do Cadastro
@@ -419,9 +583,16 @@
 </template>
 
 <script setup>
-import { ref, watch, computed } from "vue";
+import { ref, watch, computed, onMounted, onBeforeUnmount } from "vue";
 import { obterHistoricoCliente, listarSessoesPacote } from "@/services/agendamentos";
 import { formatarDataHora } from "@/utils/datas";
+import {
+  chaveRascunhoCliente,
+  criarGravadorDeRascunho,
+  gravarRascunho,
+  lerRascunho,
+  removerRascunho,
+} from "@/composables/useRascunho";
 
 const props = defineProps({
   isOpen: Boolean,
@@ -431,6 +602,38 @@ const props = defineProps({
 
 const emit = defineEmits(["close", "save", "notify"]);
 
+const ufs = [
+  "AC",
+  "AL",
+  "AP",
+  "AM",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MT",
+  "MS",
+  "MG",
+  "PA",
+  "PB",
+  "PR",
+  "PE",
+  "PI",
+  "RJ",
+  "RN",
+  "RS",
+  "RO",
+  "RR",
+  "SC",
+  "SP",
+  "SE",
+  "TO",
+];
+
+const hoje = new Date().toISOString().slice(0, 10);
+
 const activeTab = ref("cadastro");
 const formRef = ref(null);
 const foiValidado = ref(false);
@@ -439,20 +642,34 @@ const pacoteAberto = ref(null);
 const sessoesPacote = ref({});
 const carregandoSessoes = ref(false);
 const carregandoExtras = ref(false);
+const baseSnapshot = ref("");
+const rascunhoSalvoEm = ref(null);
+const buscandoCep = ref(false);
+const avisoCep = ref("");
 
-const form = ref({
+let ultimoCepBuscado = "";
+let camposAutoPreenchidos = new Set();
+
+const gravador = criarGravadorDeRascunho();
+
+const formVazio = () => ({
   id: null,
   nome: "",
   cpf: "",
+  data_nascimento: "",
   telefone: "",
+  email: "",
   cep: "",
+  logradouro: "",
   numero: "",
+  complemento: "",
+  bairro: "",
+  cidade: "",
+  uf: "",
   status_cadastro: "ATIVO",
 });
 
-const exibicaoCpf = ref("");
-const exibicaoTelefone = ref("");
-const exibicaoCep = ref("");
+const form = ref(formVazio());
 
 const tituloModal = computed(() => {
   if (props.mode === "detalhes") return "Perfil do Cliente";
@@ -461,6 +678,12 @@ const tituloModal = computed(() => {
 });
 
 const isDetalhes = computed(() => props.mode === "detalhes");
+const exigirCompleto = computed(() => props.mode === "criar");
+const pendenciasCadastro = computed(() => props.clienteEdicao?.pendencias || []);
+const alterado = computed(() => JSON.stringify(form.value) !== baseSnapshot.value);
+
+const chaveAtual = () =>
+  chaveRascunhoCliente(props.mode === "criar" ? null : props.clienteEdicao?.id);
 
 const carregarExtras = async () => {
   if (!props.clienteEdicao?.id) return;
@@ -545,27 +768,138 @@ const aplicarMascaraCep = (v) => {
 };
 
 const processarCpf = (event) => {
-  let num = event.target.value.replace(/\D/g, "").slice(0, 11);
-  exibicaoCpf.value = aplicarMascaraCpf(num);
-  form.value.cpf = exibicaoCpf.value;
+  const num = event.target.value.replace(/\D/g, "").slice(0, 11);
+  form.value.cpf = aplicarMascaraCpf(num);
+  event.target.value = form.value.cpf;
 };
 
 const processarTelefone = (event) => {
-  let num = event.target.value.replace(/\D/g, "").slice(0, 11);
-  exibicaoTelefone.value = aplicarMascaraTelefone(num);
-  form.value.telefone = exibicaoTelefone.value;
+  const num = event.target.value.replace(/\D/g, "").slice(0, 11);
+  form.value.telefone = aplicarMascaraTelefone(num);
+  event.target.value = form.value.telefone;
+};
+
+const preencherSeVazioOuAutomatico = (campo, valor) => {
+  if (!valor) return;
+
+  if (!form.value[campo] || camposAutoPreenchidos.has(campo)) {
+    form.value[campo] = valor;
+    camposAutoPreenchidos.add(campo);
+  }
+};
+
+const buscarCep = async () => {
+  const cep = form.value.cep.replace(/\D/g, "");
+
+  if (cep.length !== 8 || cep === ultimoCepBuscado || isDetalhes.value) return;
+
+  ultimoCepBuscado = cep;
+  buscandoCep.value = true;
+  avisoCep.value = "";
+
+  const controlador = new AbortController();
+  const limite = setTimeout(() => controlador.abort(), 6000);
+
+  try {
+    const resposta = await fetch(`https://viacep.com.br/ws/${cep}/json/`, {
+      signal: controlador.signal,
+    });
+
+    if (!resposta.ok) throw new Error("falha");
+
+    const dados = await resposta.json();
+
+    if (form.value.cep.replace(/\D/g, "") !== cep) return;
+
+    if (dados.erro) {
+      avisoCep.value = "CEP não encontrado. Preencha o endereço manualmente.";
+      return;
+    }
+
+    preencherSeVazioOuAutomatico("logradouro", dados.logradouro);
+    preencherSeVazioOuAutomatico("bairro", dados.bairro);
+    preencherSeVazioOuAutomatico("cidade", dados.localidade);
+    preencherSeVazioOuAutomatico("uf", dados.uf);
+  } catch (error) {
+    ultimoCepBuscado = "";
+    avisoCep.value =
+      "Não foi possível buscar o CEP agora. Preencha o endereço manualmente.";
+  } finally {
+    clearTimeout(limite);
+    buscandoCep.value = false;
+  }
 };
 
 const processarCep = (event) => {
-  let num = event.target.value.replace(/\D/g, "").slice(0, 8);
-  exibicaoCep.value = aplicarMascaraCep(num);
-  form.value.cep = exibicaoCep.value;
+  const num = event.target.value.replace(/\D/g, "").slice(0, 8);
+  form.value.cep = aplicarMascaraCep(num);
+  event.target.value = form.value.cep;
+  avisoCep.value = "";
+
+  if (num.length === 8) {
+    buscarCep();
+  }
 };
 
-const processarNumero = (event) => {
-  let num = event.target.value.replace(/\D/g, "").slice(0, 4);
-  form.value.numero = num;
-  event.target.value = num;
+const formDoCliente = (cliente) => ({
+  id: cliente.id,
+  nome: cliente.usuario_nome || "",
+  cpf: cliente.usuario_cpf || "",
+  data_nascimento: cliente.data_nascimento || "",
+  telefone: aplicarMascaraTelefone(cliente.telefone || ""),
+  email: cliente.email || "",
+  cep: aplicarMascaraCep(cliente.cep || ""),
+  logradouro: cliente.logradouro || "",
+  numero: cliente.numero_endereco || "",
+  complemento: cliente.complemento || "",
+  bairro: cliente.bairro || "",
+  cidade: cliente.cidade || "",
+  uf: cliente.uf || "",
+  status_cadastro: cliente.status_cadastro || "ATIVO",
+});
+
+const prepararFormulario = () => {
+  const base =
+    props.clienteEdicao && props.mode !== "criar"
+      ? formDoCliente(props.clienteEdicao)
+      : formVazio();
+
+  baseSnapshot.value = JSON.stringify(base);
+  form.value = { ...base };
+  rascunhoSalvoEm.value = null;
+  avisoCep.value = "";
+  camposAutoPreenchidos = new Set();
+  ultimoCepBuscado = base.cep.replace(/\D/g, "");
+
+  if (props.mode === "detalhes") return;
+
+  const rascunho = lerRascunho(chaveAtual());
+
+  if (!rascunho) return;
+
+  const restaurado = { ...base, ...rascunho.dados, id: base.id };
+
+  if (props.mode !== "criar") {
+    restaurado.cpf = base.cpf;
+    restaurado.nome = base.nome;
+    restaurado.data_nascimento = base.data_nascimento;
+  }
+
+  if (JSON.stringify(restaurado) === baseSnapshot.value) {
+    removerRascunho(chaveAtual());
+    return;
+  }
+
+  form.value = restaurado;
+  rascunhoSalvoEm.value = rascunho.salvoEm;
+  ultimoCepBuscado = restaurado.cep.replace(/\D/g, "");
+};
+
+const descartarRascunho = () => {
+  gravador.cancelar();
+  removerRascunho(chaveAtual());
+  prepararFormulario();
+  foiValidado.value = false;
 };
 
 watch(
@@ -577,38 +911,24 @@ watch(
       pacoteAberto.value = null;
       sessoesPacote.value = {};
       foiValidado.value = false;
-
-      if (props.clienteEdicao && props.mode !== "criar") {
-        form.value = {
-          id: props.clienteEdicao.id,
-          nome: props.clienteEdicao.usuario_nome || "",
-          cpf: "",
-          telefone: props.clienteEdicao.telefone || "",
-          cep: props.clienteEdicao.cep || "",
-          numero: props.clienteEdicao.numero_endereco || "",
-          status_cadastro: props.clienteEdicao.status_cadastro || "ATIVO",
-        };
-
-        exibicaoCpf.value = props.clienteEdicao.usuario_cpf || "";
-        exibicaoTelefone.value = aplicarMascaraTelefone(form.value.telefone);
-        exibicaoCep.value = aplicarMascaraCep(form.value.cep);
-      } else {
-        form.value = {
-          id: null,
-          nome: "",
-          cpf: "",
-          telefone: "",
-          cep: "",
-          numero: "",
-          status_cadastro: "ATIVO",
-        };
-
-        exibicaoCpf.value = "";
-        exibicaoTelefone.value = "";
-        exibicaoCep.value = "";
-      }
+      prepararFormulario();
     }
   }
+);
+
+watch(
+  form,
+  (valor) => {
+    if (!props.isOpen || isDetalhes.value) return;
+
+    if (JSON.stringify(valor) === baseSnapshot.value) {
+      gravador.cancelar();
+      return;
+    }
+
+    gravador.agendar(chaveAtual(), valor);
+  },
+  { deep: true }
 );
 
 watch(activeTab, (newTab) => {
@@ -621,7 +941,31 @@ watch(activeTab, (newTab) => {
   }
 });
 
+const salvarAoSair = () => {
+  if (props.isOpen && !isDetalhes.value && alterado.value) {
+    gravarRascunho(chaveAtual(), form.value);
+  }
+};
+
+const aoMudarVisibilidade = () => {
+  if (document.visibilityState === "hidden") salvarAoSair();
+};
+
+onMounted(() => {
+  window.addEventListener("pagehide", salvarAoSair);
+  document.addEventListener("visibilitychange", aoMudarVisibilidade);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", salvarAoSair);
+  document.removeEventListener("visibilitychange", aoMudarVisibilidade);
+});
+
 const fechar = () => {
+  if (props.isOpen && !isDetalhes.value && alterado.value) {
+    gravador.imediato(chaveAtual(), form.value);
+  }
+
   emit("close");
 };
 
@@ -642,6 +986,7 @@ const salvar = () => {
     return;
   }
 
+  gravador.imediato(chaveAtual(), form.value);
   emit("save", { ...form.value });
 };
 </script>
@@ -806,6 +1151,14 @@ const salvar = () => {
   flex: 1;
   min-width: 0;
 }
+.flex-2 {
+  flex: 2;
+  min-width: 0;
+}
+.flex-uf {
+  flex: 0 0 96px;
+  min-width: 0;
+}
 .form-group {
   display: flex;
   flex-direction: column;
@@ -823,7 +1176,8 @@ const salvar = () => {
 .required-asterisk {
   color: #ef4444;
 }
-.form-group input {
+.form-group input,
+.form-group select {
   width: 100%;
   box-sizing: border-box;
   height: 46px;
@@ -837,22 +1191,85 @@ const salvar = () => {
   background: #f8fafc;
   font-family: inherit;
 }
-.form-group input:hover:not(:disabled) {
+.form-group input:hover:not(:disabled),
+.form-group select:hover:not(:disabled) {
   border-color: #94a3b8;
 }
-.form-group input:hover:not(:disabled):not(:focus) {
+.form-group input:hover:not(:disabled):not(:focus),
+.form-group select:hover:not(:disabled):not(:focus) {
   background: #fff;
 }
-.form-group input:focus {
+.form-group input:focus,
+.form-group select:focus {
   border-color: var(--cor-primaria, #1ca4a7);
   background: #fff;
   box-shadow: 0 0 0 4px rgba(28, 164, 167, 0.12);
 }
-.form-group input:disabled {
+.form-group input:disabled,
+.form-group select:disabled {
   background: #f1f5f9;
   color: #94a3b8;
   cursor: not-allowed;
   border-color: #e2e8f0;
+}
+.secao-form {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 22px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.secao-form:first-child {
+  margin-top: 0;
+}
+.aviso {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  margin-bottom: 16px;
+}
+.aviso i {
+  font-size: 15px;
+}
+.aviso-rascunho {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+}
+.aviso-pendencia {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+.aviso-acao {
+  margin-left: auto;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.aviso-acao:hover {
+  background: #dbeafe;
+}
+.dica-campo {
+  font-size: 11px;
+  color: #64748b;
+}
+.dica-alerta {
+  color: #b45309;
 }
 .status-toggle {
   position: relative;
@@ -951,18 +1368,21 @@ const salvar = () => {
   overflow: hidden;
   transition: opacity 0.25s ease, height 0.25s ease;
 }
-.was-validated input:invalid {
+.was-validated input:invalid,
+.was-validated select:invalid {
   border-color: #ef4444;
   background: #fef2f2;
   animation: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
-.was-validated input:invalid:focus {
+.was-validated input:invalid:focus,
+.was-validated select:invalid:focus {
   box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.12);
 }
 .was-validated .form-group:has(:invalid) label {
   color: #dc2626;
 }
-.was-validated input:invalid ~ .error-feedback {
+.was-validated input:invalid ~ .error-feedback,
+.was-validated select:invalid ~ .error-feedback {
   opacity: 1;
   height: 16px;
 }
@@ -1324,6 +1744,9 @@ const salvar = () => {
   .form-row {
     flex-direction: column;
     gap: 14px;
+  }
+  .flex-uf {
+    flex: 1 1 auto;
   }
   .resumo-grid {
     grid-template-columns: repeat(2, 1fr);

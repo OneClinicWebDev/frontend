@@ -49,6 +49,47 @@
           </button>
         </div>
       </div>
+      <section v-if="pendenciasEnvio.length" class="fila-offline">
+        <div class="fila-header">
+          <div class="fila-titulo">
+            <i class="pi pi-cloud-upload"></i>
+            <strong>
+              {{ pendenciasEnvio.length }}
+              {{
+                pendenciasEnvio.length === 1
+                  ? "cadastro guardado neste aparelho"
+                  : "cadastros guardados neste aparelho"
+              }}
+            </strong>
+          </div>
+          <button type="button" class="fila-botao" @click="enviarAgora">
+            <i class="pi pi-refresh"></i> Enviar agora
+          </button>
+        </div>
+        <ul class="fila-lista">
+          <li v-for="item in pendenciasEnvio" :key="item.id" class="fila-item">
+            <div class="fila-info">
+              <span class="fila-rotulo">{{ item.rotulo }}</span>
+              <span v-if="item.status === 'rejeitado'" class="fila-erro">
+                Recusado pelo servidor: {{ item.erro }}
+              </span>
+              <span v-else class="fila-espera">Aguardando conexão com o servidor</span>
+            </div>
+            <div v-if="item.status === 'rejeitado'" class="fila-acoes">
+              <button type="button" class="fila-botao" @click="corrigirPendencia(item)">
+                Corrigir
+              </button>
+              <button
+                type="button"
+                class="fila-botao fila-botao-perigo"
+                @click="descartarPendencia(item)"
+              >
+                Descartar
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
       <div class="stats-grid">
         <div class="stat-card">
           <span class="stat-number">{{ totalClientes }}</span>
@@ -117,8 +158,21 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import api from "@/services/api";
+import {
+  assinarFila,
+  ehFalhaTemporaria,
+  enfileirar,
+  enviarFila,
+  iniciarSincronizacao,
+  removerDaFila,
+} from "@/services/filaOffline";
+import {
+  chaveRascunhoCliente,
+  gravarRascunho,
+  removerRascunho,
+} from "@/composables/useRascunho";
 import ClientCard from "./components/ClientCard.vue";
 import ClientModal from "./components/ClientModal.vue";
 
@@ -130,7 +184,12 @@ const filtroStatus = ref("todos");
 const isModalOpen = ref(false);
 const modalMode = ref("criar");
 const clienteSelecionado = ref(null);
+const pendenciasEnvio = ref([]);
 const toast = ref({ show: false, message: "", type: "success" });
+
+let pararSincronizacao = null;
+let cancelarAssinatura = null;
+let temporizadorToast = null;
 
 const camposBusca = [
   { label: "Nome", value: "nome" },
@@ -144,10 +203,38 @@ const statusBusca = [
   { label: "Inativos", value: "INATIVO" },
 ];
 
+const apenasDigitos = (valor) => String(valor || "").replace(/\D/g, "");
+
+const mensagemDeErro = (error) => {
+  const data = error?.response?.data;
+
+  if (!data) {
+    return "Erro ao processar solicitação.";
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  const primeira = Object.values(data)
+    .flat(Infinity)
+    .find((valor) => typeof valor === "string");
+
+  return primeira || "Erro ao processar solicitação.";
+};
+
+const dispararToast = (mensagem, tipo = "success") => {
+  clearTimeout(temporizadorToast);
+  toast.value = { show: true, message: mensagem, type: tipo };
+  temporizadorToast = setTimeout(() => {
+    toast.value.show = false;
+  }, 4500);
+};
+
 const buscarClientes = async () => {
   carregando.value = true;
   try {
-    const response = await api.get("/api/clientes/");
+    const response = await api.get("/api/clientes/", { cache: false });
     clientes.value = response.data.results || response.data;
   } catch (error) {
     dispararToast("Erro ao carregar os clientes.", "error");
@@ -156,8 +243,49 @@ const buscarClientes = async () => {
   }
 };
 
+const aoConcluirSincronizacao = ({ enviados, rejeitados }) => {
+  if (enviados.length > 0) {
+    dispararToast(
+      enviados.length === 1
+        ? "1 cadastro guardado foi enviado com sucesso."
+        : `${enviados.length} cadastros guardados foram enviados com sucesso.`
+    );
+    buscarClientes();
+  }
+
+  if (rejeitados.length > 0) {
+    dispararToast(
+      rejeitados.length === 1
+        ? "O servidor recusou 1 cadastro guardado. Revise-o na lista."
+        : `O servidor recusou ${rejeitados.length} cadastros guardados. Revise-os na lista.`,
+      "error"
+    );
+  }
+};
+
+const enviarAgora = async () => {
+  const resultado = await enviarFila();
+
+  if (resultado.enviados.length === 0 && resultado.rejeitados.length === 0) {
+    dispararToast("Ainda não foi possível enviar. Verifique a conexão.", "error");
+    return;
+  }
+
+  aoConcluirSincronizacao(resultado);
+};
+
 onMounted(() => {
+  cancelarAssinatura = assinarFila((lista) => {
+    pendenciasEnvio.value = lista;
+  });
+  pararSincronizacao = iniciarSincronizacao(aoConcluirSincronizacao);
   buscarClientes();
+});
+
+onBeforeUnmount(() => {
+  clearTimeout(temporizadorToast);
+  if (pararSincronizacao) pararSincronizacao();
+  if (cancelarAssinatura) cancelarAssinatura();
 });
 
 const totalClientes = computed(() => clientes.value.length);
@@ -239,13 +367,6 @@ const clientesFiltrados = computed(() => {
   });
 });
 
-const dispararToast = (mensagem, tipo = "success") => {
-  toast.value = { show: true, message: mensagem, type: tipo };
-  setTimeout(() => {
-    toast.value.show = false;
-  }, 3500);
-};
-
 const receberNotificacaoModal = (evento) => {
   dispararToast(evento.message, evento.type);
 };
@@ -273,37 +394,105 @@ const fecharModal = () => {
   clienteSelecionado.value = null;
 };
 
-const salvarCliente = async (dadosForm) => {
+const montarPayload = (dados) => {
   const payload = {
-    nome_completo: dadosForm.nome,
-    telefone: dadosForm.telefone.replace(/\D/g, ""),
-    cep: dadosForm.cep.replace(/\D/g, ""),
-    numero_endereco: dadosForm.numero,
-    status_cadastro: dadosForm.status_cadastro,
+    telefone: apenasDigitos(dados.telefone),
+    email: String(dados.email || "").trim(),
+    cep: apenasDigitos(dados.cep),
+    logradouro: String(dados.logradouro || "").trim(),
+    numero_endereco: String(dados.numero || "").trim(),
+    complemento: String(dados.complemento || "").trim(),
+    bairro: String(dados.bairro || "").trim(),
+    cidade: String(dados.cidade || "").trim(),
+    uf: String(dados.uf || "")
+      .trim()
+      .toUpperCase(),
+    status_cadastro: dados.status_cadastro,
   };
 
-  if (!dadosForm.id) {
-    payload.cpf = dadosForm.cpf.replace(/\D/g, "");
+  if (!dados.id) {
+    payload.cpf = apenasDigitos(dados.cpf);
+    payload.nome_completo = String(dados.nome || "").trim();
+    payload.data_nascimento = dados.data_nascimento || null;
   }
 
-  try {
-    if (dadosForm.id) {
-      await api.patch(`/api/clientes/${dadosForm.id}/`, payload);
-      dispararToast(`Cliente atualizado com sucesso!`);
-    } else {
-      await api.post("/api/clientes/", payload);
-      dispararToast(`Cliente cadastrado com sucesso!`);
-    }
+  return payload;
+};
 
+const salvarCliente = async (dadosForm) => {
+  const payload = montarPayload(dadosForm);
+  const metodo = dadosForm.id ? "patch" : "post";
+  const url = dadosForm.id ? `/api/clientes/${dadosForm.id}/` : "/api/clientes/";
+  const chaveRascunho = chaveRascunhoCliente(dadosForm.id);
+
+  try {
+    await api.request({ method: metodo, url, data: payload, timeout: 20000 });
+
+    removerRascunho(chaveRascunho);
+    dispararToast(
+      dadosForm.id ? "Cliente atualizado com sucesso!" : "Cliente cadastrado com sucesso!"
+    );
     fecharModal();
     buscarClientes();
   } catch (error) {
-    const erroAPI = error.response?.data;
-    const msg = erroAPI
-      ? Object.values(erroAPI).flat()[0]
-      : "Erro ao processar solicitação.";
+    if (ehFalhaTemporaria(error)) {
+      enfileirar({
+        rotulo: `${String(dadosForm.nome || "").trim()} (${
+          dadosForm.id ? "edição" : "novo cadastro"
+        })`,
+        metodo,
+        url,
+        payload,
+        rascunhoChave: chaveRascunho,
+        formulario: { ...dadosForm },
+      });
+      removerRascunho(chaveRascunho);
+      fecharModal();
+      dispararToast(
+        "Sem conexão com o servidor. O cadastro foi guardado neste aparelho e será enviado automaticamente.",
+        "error"
+      );
+      return;
+    }
 
-    dispararToast(msg, "error");
+    dispararToast(mensagemDeErro(error), "error");
+  }
+};
+
+const corrigirPendencia = (item) => {
+  const formulario = item.formulario;
+
+  if (!formulario) {
+    removerDaFila(item.id);
+    return;
+  }
+
+  if (formulario.id) {
+    const cliente = clientes.value.find((c) => c.id === formulario.id);
+
+    if (!cliente) {
+      dispararToast("O cliente não está na lista atual. Atualize a página.", "error");
+      return;
+    }
+
+    gravarRascunho(item.rascunhoChave, formulario);
+    removerDaFila(item.id);
+    abrirModalEdicao(cliente);
+    return;
+  }
+
+  gravarRascunho(item.rascunhoChave, formulario);
+  removerDaFila(item.id);
+  abrirModalCriacao();
+};
+
+const descartarPendencia = (item) => {
+  const confirmado = window.confirm(
+    "Deseja descartar este cadastro guardado? Os dados serão perdidos."
+  );
+
+  if (confirmado) {
+    removerDaFila(item.id);
   }
 };
 
@@ -512,6 +701,104 @@ const alternarStatus = async (cliente) => {
 }
 .btn-limpar:hover {
   background: #fef2f2;
+}
+.fila-offline {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  border-radius: 16px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fila-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.fila-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #92400e;
+  font-size: 14px;
+}
+.fila-titulo i {
+  font-size: 18px;
+}
+.fila-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fila-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+}
+.fila-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fila-rotulo {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+.fila-espera {
+  font-size: 12px;
+  color: #92400e;
+}
+.fila-erro {
+  font-size: 12px;
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+.fila-acoes {
+  display: flex;
+  gap: 8px;
+}
+.fila-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.fila-botao:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+.fila-botao-perigo {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.fila-botao-perigo:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
 }
 .stats-grid {
   display: grid;
