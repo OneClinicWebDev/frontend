@@ -126,6 +126,7 @@
           <AtendimentoCard
             v-for="atendimento in grupo.itens"
             :key="atendimento.id"
+            :data-atendimento-id="atendimento.id"
             :atendimento="atendimento"
             :pode-editar="podeEditarAgenda"
             :pode-encerrar="podeGerenciar"
@@ -206,7 +207,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import AtendimentoCard from "./components/AtendimentoCard.vue";
 import AtendimentoModal from "./components/AtendimentoModal.vue";
 import AgendaFormModal from "../Agenda/components/AgendaFormModal.vue";
@@ -219,6 +221,9 @@ import {
   rotuloDia,
   somarDias,
 } from "@/utils/agendamentos";
+
+const route = useRoute();
+const router = useRouter();
 
 const {
   agora,
@@ -253,6 +258,7 @@ const toast = ref({ show: false, message: "", type: "success" });
 
 const detalhesAberto = ref(false);
 const idDetalhe = ref(null);
+const tentativaBuscaExterna = ref(false);
 
 const formAberto = ref(false);
 const editando = ref(false);
@@ -638,6 +644,48 @@ const abrirModalDetalhes = (atendimento) => {
   idDetalhe.value = atendimento.id;
   detalhesAberto.value = true;
 };
+
+const verificarAtendimentoDaRota = async () => {
+  const alvoId = route.query.atendimentoId;
+  if (!alvoId || carregando.value) return;
+
+  const encontrado = agendamentos.value.find(
+    (item) => String(item.id) === String(alvoId)
+  );
+
+  if (!encontrado) {
+    if (
+      !tentativaBuscaExterna.value &&
+      periodo.value === "hoje" &&
+      agendamentos.value.length > 0
+    ) {
+      tentativaBuscaExterna.value = true;
+      periodo.value = "semana";
+    }
+    return;
+  }
+
+  tentativaBuscaExterna.value = false;
+  filtroStatus.value = "todos";
+  searchQuery.value = "";
+  abrirModalDetalhes(encontrado);
+
+  const queryAtual = { ...route.query };
+  delete queryAtual.atendimentoId;
+  router.replace({ query: queryAtual });
+
+  await nextTick();
+  const cardEl = document.querySelector(`[data-atendimento-id="${encontrado.id}"]`);
+  cardEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+watch(
+  [() => agendamentos.value, () => carregando.value, () => route.query.atendimentoId],
+  () => {
+    verificarAtendimentoDaRota();
+  },
+  { immediate: true }
+);
 
 const fecharDetalhes = () => {
   detalhesAberto.value = false;
