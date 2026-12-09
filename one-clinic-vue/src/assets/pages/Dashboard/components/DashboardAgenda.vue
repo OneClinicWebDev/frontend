@@ -19,7 +19,17 @@
       </span>
     </div>
     <div v-else class="agenda-list">
-      <div v-for="item in itens" :key="item.id" class="agenda-item">
+      <div
+        v-for="item in itens"
+        :key="item.id"
+        class="agenda-item"
+        tabindex="0"
+        role="button"
+        :aria-label="`Abrir agendamento de ${item.cliente}`"
+        @click="abrirAtendimento(item)"
+        @keydown.enter.prevent="abrirAtendimento(item)"
+        @keydown.space.prevent="abrirAtendimento(item)"
+      >
         <span class="time">
           <i class="pi pi-clock"></i>
           {{ item.horaInicio }}
@@ -40,12 +50,23 @@
 </template>
 
 <script setup>
+import { useRouter } from "vue-router";
 import { formatarStatus } from "@/utils/agendamentos";
+
 defineProps({
   itens: { type: Array, default: () => [] },
   carregando: Boolean,
   erro: Boolean,
 });
+
+const router = useRouter();
+
+const abrirAtendimento = (item) => {
+  router.push({
+    path: "/app/atendimentos",
+    query: { atendimentoId: item.id },
+  });
+};
 </script>
 
 <style scoped>
@@ -149,12 +170,17 @@ defineProps({
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.02);
+  cursor: pointer;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .agenda-item:hover {
   transform: translateY(-4px);
   box-shadow: 0 12px 20px -4px rgba(28, 164, 167, 0.12);
   border-color: rgba(28, 164, 167, 0.4);
+}
+.agenda-item:focus-visible {
+  outline: 3px solid rgba(28, 164, 167, 0.35);
+  outline-offset: 2px;
 }
 .time {
   display: flex;
