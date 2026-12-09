@@ -130,6 +130,7 @@ const formatStatus = (status) => {
 }
 .appointment-card {
   box-sizing: border-box;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   padding: 16px;
@@ -155,6 +156,7 @@ const formatStatus = (status) => {
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+  min-width: 0;
 }
 .appointment-time {
   display: flex;
@@ -164,6 +166,7 @@ const formatStatus = (status) => {
   font-weight: 600;
   color: #64748b;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .appointment-time i {
   color: var(--cor-primaria, #1ca4a7);
@@ -194,12 +197,17 @@ const formatStatus = (status) => {
   font-size: 11px;
 }
 .status-badge {
+  box-sizing: border-box;
+  min-width: 0;
   padding: 3px 8px;
   border-radius: 6px;
   border: 1px solid transparent;
   font-size: 10px;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .badge-confirmado {
   background-color: #ecfdf5;
