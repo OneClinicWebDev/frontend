@@ -75,6 +75,32 @@ api.interceptors.request.use(
   (error) => Promise.reject(error),
 )
 
+const mensagemPorStatus = (status) => {
+  if (status === 413) {
+    return 'O conteúdo enviado é grande demais. Reduza os textos e tente novamente.'
+  }
+
+  if (status === 429) {
+    return 'Muitas tentativas em sequência. Aguarde um minuto e tente novamente.'
+  }
+
+  return 'Não foi possível concluir agora. Tente novamente em instantes.'
+}
+
+const ocultarErroTecnico = (error) => {
+  const resposta = error?.response
+
+  if (!resposta) return
+
+  const { status, data } = resposta
+  const falhaDoServidor = status >= 500 || status === 413 || status === 429
+  const semTexto = typeof data?.detail !== 'string'
+
+  if ((falhaDoServidor && semTexto) || typeof data === 'string') {
+    resposta.data = { detail: mensagemPorStatus(status) }
+  }
+}
+
 api.interceptors.response.use(
   (response) => {
     if (ehEscrita(response.config)) {
@@ -86,6 +112,8 @@ api.interceptors.response.use(
   async (error) => {
     const requestOriginal = error.config
     const url = requestOriginal?.url || ''
+
+    ocultarErroTecnico(error)
 
     if (ehEscrita(requestOriginal)) {
       limparCacheHttp()
