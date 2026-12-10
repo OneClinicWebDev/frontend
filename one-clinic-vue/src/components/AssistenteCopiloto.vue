@@ -339,6 +339,7 @@ const enviar = async (textoOpcional = null) => {
             v-model="entrada"
             type="text"
             class="copiloto-input"
+            maxlength="2000"
             placeholder="Pergunte algo ou peça para abrir um campo..."
             :disabled="assistente.carregando"
           />
@@ -351,6 +352,10 @@ const enviar = async (textoOpcional = null) => {
             <i class="pi pi-send" />
           </button>
         </form>
+        <p v-if="entrada.length >= 1600" class="copiloto-contador" role="status">
+          {{ entrada.length }}/2000
+          <span v-if="entrada.length >= 2000"> · limite de caracteres atingido</span>
+        </p>
       </section>
     </Transition>
 
@@ -755,6 +760,15 @@ const enviar = async (textoOpcional = null) => {
   color: #0f172a;
   outline: none;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.copiloto-contador {
+  margin: 0;
+  padding: 0 14px 8px;
+  text-align: right;
+  font-size: 0.72rem;
+  color: #64748b;
+  background: #ffffff;
 }
 
 .copiloto-input:focus {
