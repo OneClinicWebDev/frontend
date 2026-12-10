@@ -42,7 +42,7 @@ const traduzirErroUsuario = (error) => {
   if (
     typeof detalhe === 'string' &&
     detalhe.trim() &&
-    detalhe.length <= 180 &&
+    detalhe.length <= 220 &&
     !/traceback|exception|error|sql|select|token|jwt/i.test(detalhe)
   ) {
     return detalhe.trim()
@@ -157,13 +157,13 @@ export const useAssistenteStore = defineStore('assistente', {
       const auth = useAuthStore()
       this.sincronizarContexto(auth.clinicaAtivaId, auth.role, auth.token)
 
-      const mensagemLimpa = String(texto || '').trim()
+      const mensagemLimpa = String(texto || '').trim().slice(0, 2000)
       if (!mensagemLimpa || this.carregando) return
 
       const historicoParaEnvio = this.mensagens
         .filter((m) => m.id !== 'boas-vindas')
         .slice(-8)
-        .map((m) => ({ autor: m.autor, texto: m.texto }))
+        .map((m) => ({ autor: m.autor, texto: String(m.texto || '').slice(0, 2000) }))
 
       this.mensagens.push({
         id: `u-${Date.now()}`,
