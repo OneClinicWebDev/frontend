@@ -70,15 +70,15 @@
                       <input
                         type="text"
                         v-model="form.nome"
+                        data-campo="nome"
                         required
-                        minlength="3"
-                        pattern=".{3,}"
+                        maxlength="150"
                         :disabled="isDetalhes || mode === 'editar'"
                         placeholder="Ex: João da Silva"
                       />
-                      <span class="error-feedback"
-                        >Preencha o nome completo (mínimo 3 letras).</span
-                      >
+                      <span class="error-feedback">{{
+                        errosCampo.nome || "Preencha nome e sobrenome (mínimo 3 letras)."
+                      }}</span>
                     </div>
                     <div class="form-group flex-1">
                       <label>CPF <span class="required-asterisk">*</span></label>
@@ -86,13 +86,16 @@
                         type="text"
                         :value="form.cpf"
                         @input="processarCpf"
+                        data-campo="cpf"
                         required
                         pattern=".{14,14}"
                         maxlength="14"
                         :disabled="isDetalhes || mode === 'editar'"
                         placeholder="000.000.000-00"
                       />
-                      <span class="error-feedback">O CPF deve conter os 11 números.</span>
+                      <span class="error-feedback">{{
+                        errosCampo.cpf || "O CPF deve conter os 11 números."
+                      }}</span>
                     </div>
                   </div>
                   <div class="form-row mt-3">
@@ -106,13 +109,18 @@
                       <input
                         type="date"
                         v-model="form.data_nascimento"
+                        data-campo="data_nascimento"
                         :required="exigirCompleto"
                         min="1900-01-02"
-                        :max="hoje"
+                        :max="dataMaximaNascimento"
                         :disabled="isDetalhes || mode === 'editar'"
                       />
-                      <span class="error-feedback"
-                        >Informe uma data de nascimento válida.</span
+                      <span class="error-feedback">{{
+                        errosCampo.data_nascimento ||
+                        "Informe uma data de nascimento válida."
+                      }}</span>
+                      <span v-if="mode !== 'editar'" class="dica-campo"
+                        >Idade mínima: {{ IDADE_MINIMA_CLIENTE }} anos.</span
                       >
                       <span
                         v-if="mode === 'editar'"
@@ -132,15 +140,17 @@
                         type="text"
                         :value="form.telefone"
                         @input="processarTelefone"
+                        data-campo="telefone"
                         required
                         pattern=".{14,15}"
                         maxlength="15"
                         :disabled="isDetalhes"
                         placeholder="(00) 00000-0000"
                       />
-                      <span class="error-feedback"
-                        >O telefone deve conter o DDD e número válido.</span
-                      >
+                      <span class="error-feedback">{{
+                        errosCampo.telefone ||
+                        "O telefone deve conter o DDD e número válido."
+                      }}</span>
                     </div>
                   </div>
                   <div class="form-row mt-3">
@@ -587,6 +597,14 @@ import { ref, watch, computed, onMounted, onBeforeUnmount } from "vue";
 import { obterHistoricoCliente, listarSessoesPacote } from "@/services/agendamentos";
 import { formatarDataHora } from "@/utils/datas";
 import {
+  IDADE_MINIMA_CLIENTE,
+  dataMinimaParaIdade,
+  erroCpf,
+  erroDataNascimento,
+  erroNomePessoa,
+  erroTelefone,
+} from "@/utils/validacoes";
+import {
   chaveRascunhoCliente,
   criarGravadorDeRascunho,
   gravarRascunho,
@@ -632,7 +650,27 @@ const ufs = [
   "TO",
 ];
 
-const hoje = new Date().toISOString().slice(0, 10);
+const dataMaximaNascimento = dataMinimaParaIdade(IDADE_MINIMA_CLIENTE);
+const errosCampo = ref({ nome: "", cpf: "", data_nascimento: "", telefone: "" });
+
+const definirValidade = (campo, mensagem) => {
+  errosCampo.value[campo] = mensagem;
+  const el = formRef.value?.querySelector(`[data-campo="${campo}"]`);
+  if (el) el.setCustomValidity(mensagem);
+};
+
+const validarCamposPadrao = () => {
+  const novo = props.mode !== "editar";
+  definirValidade("nome", novo ? erroNomePessoa(form.value.nome) : "");
+  definirValidade("cpf", novo ? erroCpf(form.value.cpf) : "");
+  definirValidade(
+    "data_nascimento",
+    novo && (form.value.data_nascimento || exigirCompleto.value)
+      ? erroDataNascimento(form.value.data_nascimento, IDADE_MINIMA_CLIENTE)
+      : ""
+  );
+  definirValidade("telefone", erroTelefone(form.value.telefone));
+};
 
 const activeTab = ref("cadastro");
 const formRef = ref(null);
@@ -969,8 +1007,18 @@ const fechar = () => {
   emit("close");
 };
 
+watch(
+  form,
+  () => {
+    if (foiValidado.value) validarCamposPadrao();
+  },
+  { deep: true }
+);
+
 const salvar = () => {
   if (isDetalhes.value) return;
+
+  validarCamposPadrao();
 
   if (formRef.value && !formRef.value.checkValidity()) {
     foiValidado.value = true;
