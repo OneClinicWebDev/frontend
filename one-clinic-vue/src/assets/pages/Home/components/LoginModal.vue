@@ -3,6 +3,24 @@ import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
 import Button from "primevue/button";
 import { useAuthStore } from "@/store";
+import {
+  IDADE_MINIMA_ADMIN,
+  cnpjValido as validarCNPJ,
+  cpfValido as validarCPF,
+  dataMinimaParaIdade,
+  erroCnpj,
+  erroCpf,
+  erroConfirmacao,
+  erroDataNascimento,
+  erroNomePessoa,
+  erroNomeFantasia,
+  erroRazaoSocial,
+  erroSenhaNova,
+  erroTelefone,
+  formatarCnpj as formatarCNPJ,
+  limparCnpj,
+  normalizarNome,
+} from "@/utils/validacoes";
 
 const CODIGO_TAMANHO = 10;
 const CODIGO_GRUPO = 5;
@@ -26,6 +44,7 @@ const codigoPrimeiroAcesso = ref("");
 const novaSenha = ref("");
 const confirmarSenha = ref("");
 const mostrarNovaSenha = ref(false);
+const confirmarSenhaCadastro = ref("");
 
 const novaClinica = ref({
   nome_completo: "",
@@ -39,13 +58,7 @@ const novaClinica = ref({
 
 const vinculos = computed(() => authStore.vinculos || []);
 
-const dataMaximaNascimento = computed(() => {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-  const dia = String(hoje.getDate()).padStart(2, "0");
-  return `${ano}-${mes}-${dia}`;
-});
+const dataMaximaNascimento = computed(() => dataMinimaParaIdade(IDADE_MINIMA_ADMIN));
 
 const cpfFormatado = computed({
   get: () => formatarCPF(cpf.value),
@@ -59,9 +72,7 @@ const cpfFormatado = computed({
 const cnpjFormatado = computed({
   get: () => formatarCNPJ(novaClinica.value.cnpj),
   set: (valor) => {
-    novaClinica.value.cnpj = String(valor || "")
-      .replace(/\D/g, "")
-      .slice(0, 14);
+    novaClinica.value.cnpj = limparCnpj(valor);
   },
 });
 
@@ -108,17 +119,6 @@ function formatarCPF(valor) {
     .replace(/\.(\d{3})(\d)/, ".$1-$2");
 }
 
-function formatarCNPJ(valor) {
-  const numeros = String(valor || "")
-    .replace(/\D/g, "")
-    .slice(0, 14);
-  return numeros
-    .replace(/^(\d{2})(\d)/, "$1.$2")
-    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
-    .replace(/\.(\d{3})(\d)/, ".$1/$2")
-    .replace(/(\d{4})(\d)/, "$1-$2");
-}
-
 function formatarTelefone(valor) {
   const numeros = String(valor || "")
     .replace(/\D/g, "")
@@ -143,6 +143,10 @@ function limparCamposPrimeiroAcesso() {
   mostrarNovaSenha.value = false;
 }
 
+function mensagemCpf() {
+  return erroCpf(cpf.value);
+}
+
 function fecharModal() {
   if (isLoading.value) return;
 
@@ -156,95 +160,23 @@ function tratarTeclaEscape(event) {
   }
 }
 
-function validarCPF(valor) {
-  const numeros = String(valor || "").replace(/\D/g, "");
-
-  if (numeros.length !== 11 || /^(\d)\1{10}$/.test(numeros)) {
-    return false;
-  }
-
-  let soma = 0;
-
-  for (let i = 0; i < 9; i++) {
-    soma += Number(numeros[i]) * (10 - i);
-  }
-
-  let digito = (soma * 10) % 11;
-  if (digito === 10) digito = 0;
-  if (digito !== Number(numeros[9])) return false;
-
-  soma = 0;
-
-  for (let i = 0; i < 10; i++) {
-    soma += Number(numeros[i]) * (11 - i);
-  }
-
-  digito = (soma * 10) % 11;
-  if (digito === 10) digito = 0;
-
-  return digito === Number(numeros[10]);
-}
-
-function validarCNPJ(valor) {
-  const numeros = String(valor || "").replace(/\D/g, "");
-
-  if (numeros.length !== 14 || /^(\d)\1{13}$/.test(numeros)) {
-    return false;
-  }
-
-  const calcularDigito = (base, pesos) => {
-    const soma = base
-      .split("")
-      .reduce((total, numero, indice) => total + Number(numero) * pesos[indice], 0);
-
-    const resto = soma % 11;
-    return resto < 2 ? 0 : 11 - resto;
-  };
-
-  const primeiro = calcularDigito(numeros.slice(0, 12), [
-    5,
-    4,
-    3,
-    2,
-    9,
-    8,
-    7,
-    6,
-    5,
-    4,
-    3,
-    2,
-  ]);
-
-  const segundo = calcularDigito(numeros.slice(0, 12) + primeiro, [
-    6,
-    5,
-    4,
-    3,
-    2,
-    9,
-    8,
-    7,
-    6,
-    5,
-    4,
-    3,
-    2,
-  ]);
-
-  return numeros.endsWith(`${primeiro}${segundo}`);
-}
-
 async function handleLogin() {
   limparMensagens();
 
-  if (!validarCPF(cpf.value)) {
-    erroLogin.value = "Informe um CPF válido.";
+  const erroDoCpf = mensagemCpf();
+
+  if (erroDoCpf) {
+    erroLogin.value = erroDoCpf;
     return;
   }
 
   if (!senha.value) {
     erroLogin.value = "Informe sua senha.";
+    return;
+  }
+
+  if (senha.value.length > 128) {
+    erroLogin.value = "A senha deve ter no máximo 128 caracteres.";
     return;
   }
 
@@ -323,8 +255,8 @@ function voltarParaClinicas() {
 async function handlePrimeiroAcesso() {
   limparMensagens();
 
-  if (!validarCPF(cpf.value)) {
-    erroLogin.value = "Informe um CPF válido.";
+  if (mensagemCpf()) {
+    erroLogin.value = mensagemCpf();
     return;
   }
 
@@ -333,13 +265,17 @@ async function handlePrimeiroAcesso() {
     return;
   }
 
-  if (!novaSenha.value) {
-    erroLogin.value = "Informe a nova senha.";
+  const erroSenha = erroSenhaNova(novaSenha.value);
+
+  if (erroSenha) {
+    erroLogin.value = erroSenha;
     return;
   }
 
-  if (novaSenha.value !== confirmarSenha.value) {
-    erroLogin.value = "A confirmação da senha não confere.";
+  const erroConf = erroConfirmacao(novaSenha.value, confirmarSenha.value);
+
+  if (erroConf) {
+    erroLogin.value = erroConf;
     return;
   }
 
@@ -374,48 +310,21 @@ async function handleCriarClinica() {
   const cnpjLimpo = String(dados.cnpj || "").replace(/\D/g, "");
   const telefoneLimpo = String(dados.telefone || "").replace(/\D/g, "");
 
-  if (!validarCPF(cpfLimpo)) {
-    erroLogin.value = "Informe um CPF válido no campo de login.";
-    return;
-  }
+  const erroValidacao =
+    erroCpf(cpfLimpo) ||
+    erroNomePessoa(dados.nome_completo) ||
+    erroDataNascimento(dados.data_nascimento, IDADE_MINIMA_ADMIN) ||
+    (!senha.value ? "Informe a senha que será usada para entrar." : "") ||
+    (senha.value.length > 128 ? "A senha deve ter no máximo 128 caracteres." : "") ||
+    (senha.value.length < 8 ? "A senha deve ter pelo menos 8 caracteres." : "") ||
+    erroConfirmacao(senha.value, confirmarSenhaCadastro.value) ||
+    erroCnpj(cnpjLimpo) ||
+    erroRazaoSocial(dados.razao_social) ||
+    erroNomeFantasia(dados.nome_fantasia) ||
+    erroTelefone(telefoneLimpo);
 
-  if (!dados.nome_completo.trim()) {
-    erroLogin.value = "Informe seu nome completo.";
-    return;
-  }
-
-  if (!dados.data_nascimento) {
-    erroLogin.value = "Informe sua data de nascimento.";
-    return;
-  }
-
-  if (dados.data_nascimento > dataMaximaNascimento.value) {
-    erroLogin.value = "A data de nascimento não pode ser futura.";
-    return;
-  }
-
-  if (!senha.value) {
-    erroLogin.value = "Informe a senha que será usada para entrar.";
-    return;
-  }
-
-  if (!validarCNPJ(cnpjLimpo)) {
-    erroLogin.value = "Informe um CNPJ válido.";
-    return;
-  }
-
-  if (!dados.razao_social.trim()) {
-    erroLogin.value = "Informe a razão social.";
-    return;
-  }
-
-  if (!dados.nome_fantasia.trim()) {
-    erroLogin.value = "Informe o nome fantasia.";
-    return;
-  }
-
-  if (telefoneLimpo.length < 10 || telefoneLimpo.length > 11) {
-    erroLogin.value = "Informe um telefone válido com DDD.";
+  if (erroValidacao) {
+    erroLogin.value = erroValidacao;
     return;
   }
 
@@ -425,11 +334,12 @@ async function handleCriarClinica() {
     const cadastro = await authStore.criarClinica({
       cpf: cpfLimpo,
       password: senha.value,
-      nome_completo: dados.nome_completo.trim(),
+      confirmar_senha: confirmarSenhaCadastro.value,
+      nome_completo: normalizarNome(dados.nome_completo),
       data_nascimento: dados.data_nascimento,
       cnpj: cnpjLimpo,
-      razao_social: dados.razao_social.trim(),
-      nome_fantasia: dados.nome_fantasia.trim(),
+      razao_social: dados.razao_social.replace(/\s+/g, " ").trim(),
+      nome_fantasia: dados.nome_fantasia.replace(/\s+/g, " ").trim(),
       telefone: telefoneLimpo,
       profissionais_podem_editar_agenda: Boolean(dados.profissionais_podem_editar_agenda),
     });
@@ -580,6 +490,7 @@ onBeforeUnmount(() => {
                 id="login-password"
                 v-model="senha"
                 :type="mostrarSenha ? 'text' : 'password'"
+                maxlength="128"
                 autocomplete="current-password"
                 placeholder="Digite sua senha"
                 :disabled="isLoading"
@@ -756,6 +667,7 @@ onBeforeUnmount(() => {
                   id="cadastro-nome"
                   v-model="novaClinica.nome_completo"
                   type="text"
+                  maxlength="150"
                   autocomplete="name"
                   placeholder="Seu nome completo"
                   :disabled="isLoading || cadastroConcluido"
@@ -772,6 +684,7 @@ onBeforeUnmount(() => {
                   id="cadastro-nascimento"
                   v-model="novaClinica.data_nascimento"
                   type="date"
+                  min="1900-01-02"
                   :max="dataMaximaNascimento"
                   :disabled="isLoading || cadastroConcluido"
                 />
@@ -786,7 +699,25 @@ onBeforeUnmount(() => {
                   v-model="senha"
                   type="password"
                   autocomplete="new-password"
-                  placeholder="Crie sua senha"
+                  maxlength="128"
+                  placeholder="Mín. 8 caracteres, com letra, número e símbolo"
+                  :disabled="isLoading || cadastroConcluido"
+                />
+              </div>
+
+              <label class="field-label" for="cadastro-confirmacao">
+                Confirmar senha
+              </label>
+
+              <div class="input-wrap">
+                <i class="pi pi-lock" />
+                <input
+                  id="cadastro-confirmacao"
+                  v-model="confirmarSenhaCadastro"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="Repita a senha"
                   :disabled="isLoading || cadastroConcluido"
                 />
               </div>
@@ -803,7 +734,8 @@ onBeforeUnmount(() => {
                   id="cadastro-cnpj"
                   v-model="cnpjFormatado"
                   type="text"
-                  inputmode="numeric"
+                  inputmode="text"
+                  autocapitalize="characters"
                   placeholder="00.000.000/0000-00"
                   maxlength="18"
                   :disabled="isLoading || cadastroConcluido"
@@ -818,6 +750,7 @@ onBeforeUnmount(() => {
                   id="cadastro-razao"
                   v-model="novaClinica.razao_social"
                   type="text"
+                  maxlength="150"
                   placeholder="Razão social da empresa"
                   :disabled="isLoading || cadastroConcluido"
                 />
@@ -831,6 +764,7 @@ onBeforeUnmount(() => {
                   id="cadastro-fantasia"
                   v-model="novaClinica.nome_fantasia"
                   type="text"
+                  maxlength="100"
                   placeholder="Nome da sua clínica"
                   :disabled="isLoading || cadastroConcluido"
                 />
@@ -962,9 +896,10 @@ onBeforeUnmount(() => {
               <input
                 id="primeiro-acesso-senha"
                 v-model="novaSenha"
+                maxlength="128"
                 :type="mostrarNovaSenha ? 'text' : 'password'"
                 autocomplete="new-password"
-                placeholder="Crie sua senha"
+                placeholder="Mín. 8 caracteres, com letra, número e símbolo"
                 :disabled="isLoading"
               />
 
@@ -987,6 +922,7 @@ onBeforeUnmount(() => {
               <input
                 id="primeiro-acesso-confirmacao"
                 v-model="confirmarSenha"
+                maxlength="128"
                 :type="mostrarNovaSenha ? 'text' : 'password'"
                 autocomplete="new-password"
                 placeholder="Repita a senha"
