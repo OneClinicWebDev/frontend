@@ -29,7 +29,7 @@
                   class="form-control"
                   :class="{ 'has-error': erros.razao_social }"
                   type="text"
-                  maxlength="255"
+                  maxlength="150"
                   autocomplete="organization"
                   placeholder="Razão social cadastrada"
                   @input="erros.razao_social = ''"
@@ -49,7 +49,7 @@
                   class="form-control"
                   :class="{ 'has-error': erros.nome_fantasia }"
                   type="text"
-                  maxlength="255"
+                  maxlength="100"
                   placeholder="Nome comercial da clínica"
                   @input="erros.nome_fantasia = ''"
                 />
@@ -68,7 +68,8 @@
                   class="form-control"
                   :class="{ 'has-error': erros.cnpj }"
                   type="text"
-                  inputmode="numeric"
+                  inputmode="text"
+                  autocapitalize="characters"
                   autocomplete="off"
                   maxlength="18"
                   placeholder="00.000.000/0000-00"
@@ -151,9 +152,9 @@
               <div>
                 <h3>Permissões da agenda</h3>
                 <p>
-                  A permissão individual de cada profissional é configurada na gestão
-                  de colaboradores e só tem efeito quando a autonomia abaixo estiver
-                  ativada. Administradores e secretários seguem as regras do sistema.
+                  A permissão individual de cada profissional é configurada na gestão de
+                  colaboradores e só tem efeito quando a autonomia abaixo estiver ativada.
+                  Administradores e secretários seguem as regras do sistema.
                 </p>
 
                 <label class="autonomia-toggle" for="autonomia_agenda">
@@ -163,8 +164,8 @@
                     type="checkbox"
                   />
                   <span>
-                    Permitir que profissionais com permissão individual editem a
-                    própria agenda
+                    Permitir que profissionais com permissão individual editem a própria
+                    agenda
                   </span>
                 </label>
               </div>
@@ -202,6 +203,16 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useAuthStore } from "@/store/auth";
 import {
+  apenasDigitos,
+  erroCnpj,
+  erroNomeFantasia,
+  erroRazaoSocial,
+  erroTelefone,
+  formatarCnpj as mascaraCnpj,
+  formatarTelefone as mascaraTelefone,
+  limparCnpj,
+} from "@/utils/validacoes";
+import {
   atualizarAutonomiaAgenda,
   atualizarClinicaAtual,
   obterClinicaAtual,
@@ -238,8 +249,8 @@ const toast = reactive({
 
 let toastTimer = null;
 
-const cnpjNumeros = computed(() => form.cnpj.replace(/\D/g, ""));
-const telefoneNumeros = computed(() => form.telefone.replace(/\D/g, ""));
+const cnpjLimpo = computed(() => limparCnpj(form.cnpj));
+const telefoneNumeros = computed(() => apenasDigitos(form.telefone));
 
 function dispararToast(message, type = "success") {
   clearTimeout(toastTimer);
@@ -253,100 +264,13 @@ function dispararToast(message, type = "success") {
 }
 
 function formatarCNPJ() {
-  const numeros = form.cnpj.replace(/\D/g, "").slice(0, 14);
-
-  let valor = numeros;
-
-  if (numeros.length > 2) {
-    valor = `${numeros.slice(0, 2)}.${numeros.slice(2)}`;
-  }
-
-  if (numeros.length > 5) {
-    valor = `${numeros.slice(0, 2)}.${numeros.slice(2, 5)}.${numeros.slice(5)}`;
-  }
-
-  if (numeros.length > 8) {
-    valor = `${numeros.slice(0, 2)}.${numeros.slice(2, 5)}.${numeros.slice(
-      5,
-      8
-    )}/${numeros.slice(8)}`;
-  }
-
-  if (numeros.length > 12) {
-    valor = `${numeros.slice(0, 2)}.${numeros.slice(2, 5)}.${numeros.slice(
-      5,
-      8
-    )}/${numeros.slice(8, 12)}-${numeros.slice(12)}`;
-  }
-
-  form.cnpj = valor;
+  form.cnpj = mascaraCnpj(form.cnpj);
   erros.cnpj = "";
 }
 
 function formatarTelefone() {
-  const numeros = form.telefone.replace(/\D/g, "").slice(0, 11);
-
-  if (numeros.length <= 2) {
-    form.telefone = numeros ? `(${numeros}` : "";
-  } else if (numeros.length <= 6) {
-    form.telefone = `(${numeros.slice(0, 2)}) ${numeros.slice(2)}`;
-  } else if (numeros.length <= 10) {
-    form.telefone = `(${numeros.slice(0, 2)}) ${numeros.slice(2, 6)}-${numeros.slice(6)}`;
-  } else {
-    form.telefone = `(${numeros.slice(0, 2)}) ${numeros.slice(2, 7)}-${numeros.slice(7)}`;
-  }
-
+  form.telefone = mascaraTelefone(form.telefone);
   erros.telefone = "";
-}
-
-function cnpjValido(valor) {
-  const cnpj = valor.replace(/\D/g, "");
-
-  if (cnpj.length !== 14 || /^(\d)\1+$/.test(cnpj)) {
-    return false;
-  }
-
-  const calcularDigito = (base, pesos) => {
-    const soma = base
-      .split("")
-      .reduce((total, digito, index) => total + Number(digito) * pesos[index], 0);
-
-    const resto = soma % 11;
-    return resto < 2 ? 0 : 11 - resto;
-  };
-
-  const primeiroDigito = calcularDigito(cnpj.slice(0, 12), [
-    5,
-    4,
-    3,
-    2,
-    9,
-    8,
-    7,
-    6,
-    5,
-    4,
-    3,
-    2,
-  ]);
-
-  const segundoDigito = calcularDigito(cnpj.slice(0, 12) + primeiroDigito, [
-    6,
-    5,
-    4,
-    3,
-    2,
-    9,
-    8,
-    7,
-    6,
-    5,
-    4,
-    3,
-    2,
-  ]);
-
-  return Number(cnpj[12]) === primeiroDigito && Number(cnpj[13]) === segundoDigito;
 }
 
 function validarFormulario() {
@@ -354,23 +278,10 @@ function validarFormulario() {
     erros[campo] = "";
   });
 
-  if (form.razao_social.trim().length < 3) {
-    erros.razao_social = "Informe uma razão social com pelo menos 3 caracteres.";
-  }
-
-  if (form.nome_fantasia.trim().length < 2) {
-    erros.nome_fantasia = "Informe um nome fantasia válido.";
-  }
-
-  if (!cnpjValido(form.cnpj)) {
-    erros.cnpj = "Informe um CNPJ válido.";
-  }
-
-  const telefone = telefoneNumeros.value;
-
-  if ((telefone.length !== 10 && telefone.length !== 11) || /^(\d)\1+$/.test(telefone)) {
-    erros.telefone = "Informe um telefone válido com DDD.";
-  }
+  erros.razao_social = erroRazaoSocial(form.razao_social);
+  erros.nome_fantasia = erroNomeFantasia(form.nome_fantasia);
+  erros.cnpj = erroCnpj(form.cnpj);
+  erros.telefone = erroTelefone(form.telefone);
 
   if (form.endereco.trim().length > 255) {
     erros.endereco = "O endereço deve ter no máximo 255 caracteres.";
@@ -441,9 +352,9 @@ async function salvarClinica() {
 
   try {
     const atualizada = await atualizarClinicaAtual({
-      razao_social: form.razao_social.trim(),
-      nome_fantasia: form.nome_fantasia.trim(),
-      cnpj: cnpjNumeros.value,
+      razao_social: form.razao_social.replace(/\s+/g, " ").trim(),
+      nome_fantasia: form.nome_fantasia.replace(/\s+/g, " ").trim(),
+      cnpj: cnpjLimpo.value,
       telefone: telefoneNumeros.value,
       endereco: form.endereco.trim(),
     });
@@ -890,4 +801,4 @@ onBeforeUnmount(() => {
     transition-duration: 0.01ms !important;
   }
 }
-</style>  
+</style>
