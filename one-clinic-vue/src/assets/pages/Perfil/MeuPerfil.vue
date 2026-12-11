@@ -26,7 +26,7 @@
                 class="form-control"
                 :class="{ 'has-error': erros.nome_completo }"
                 type="text"
-                maxlength="255"
+                maxlength="150"
                 autocomplete="name"
                 placeholder="Digite seu nome completo"
                 @input="erros.nome_completo = ''"
@@ -61,15 +61,17 @@
                 class="form-control"
                 :class="{ 'has-error': erros.data_nascimento }"
                 type="date"
-                min="1900-01-01"
-                :max="dataHoje"
+                min="1900-01-02"
+                :max="dataMaxima"
                 @change="validarDataNascimento"
                 @blur="validarDataNascimento"
               />
               <small v-if="erros.data_nascimento" class="error-message">
                 {{ erros.data_nascimento }}
               </small>
-              <small v-else class="field-hint">Informe uma data válida, sem datas futuras.</small>
+              <small v-else class="field-hint"
+                >Idade mínima: {{ idadeMinima }} anos.</small
+              >
             </div>
 
             <div class="form-group full-width">
@@ -124,6 +126,7 @@
                 class="form-control"
                 :class="{ 'has-error': errosSenha.atual }"
                 type="password"
+                maxlength="128"
                 autocomplete="current-password"
                 @input="errosSenha.atual = ''"
               />
@@ -140,13 +143,16 @@
                 class="form-control"
                 :class="{ 'has-error': errosSenha.nova }"
                 type="password"
+                maxlength="128"
                 autocomplete="new-password"
                 @input="errosSenha.nova = ''"
               />
               <small v-if="errosSenha.nova" class="error-message">
                 {{ errosSenha.nova }}
               </small>
-              <small v-else class="field-hint">Mínimo de 8 caracteres.</small>
+              <small v-else class="field-hint"
+                >8 a 128 caracteres, com letra, número e caractere especial.</small
+              >
             </div>
 
             <div class="form-group">
@@ -157,6 +163,7 @@
                 class="form-control"
                 :class="{ 'has-error': errosSenha.confirmacao }"
                 type="password"
+                maxlength="128"
                 autocomplete="new-password"
                 @input="errosSenha.confirmacao = ''"
               />
@@ -196,6 +203,19 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useAuthStore } from "@/store/auth";
+import {
+  IDADE_MINIMA_ADMIN,
+  IDADE_MINIMA_COLABORADOR,
+  erroDataNascimento,
+  erroNomePessoa,
+  erroSenhaNova,
+  erroTelefone,
+  formatarCpf,
+  formatarTelefone,
+  normalizarNome,
+  apenasDigitos,
+  dataMinimaParaIdade,
+} from "@/utils/validacoes";
 import { alterarSenha, atualizarPerfil, obterPerfil } from "@/services/conta";
 
 const authStore = useAuthStore();
@@ -237,13 +257,11 @@ const toast = reactive({
 
 let toastTimer = null;
 
-const dataHoje = computed(() => {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-  const dia = String(hoje.getDate()).padStart(2, "0");
-  return `${ano}-${mes}-${dia}`;
-});
+const idadeMinima = computed(() =>
+  authStore.role === "ADMIN" ? IDADE_MINIMA_ADMIN : IDADE_MINIMA_COLABORADOR
+);
+
+const dataMaxima = computed(() => dataMinimaParaIdade(idadeMinima.value));
 
 function dispararToast(message, type = "success") {
   clearTimeout(toastTimer);
@@ -256,34 +274,15 @@ function dispararToast(message, type = "success") {
   }, 3500);
 }
 
-function formatarCpf(valor) {
-  const numeros = String(valor || "").replace(/\D/g, "").slice(0, 11);
-
-  if (numeros.length !== 11) return numeros;
-
-  return `${numeros.slice(0, 3)}.${numeros.slice(3, 6)}.${numeros.slice(6, 9)}-${numeros.slice(9)}`;
-}
-
-function formatarTelefone(valor) {
-  const numeros = String(valor || "").replace(/\D/g, "").slice(0, 11);
-
-  if (!numeros) return "";
-
-  if (numeros.length <= 2) return `(${numeros}`;
-  if (numeros.length <= 6) return `(${numeros.slice(0, 2)}) ${numeros.slice(2)}`;
-  if (numeros.length <= 10) {
-    return `(${numeros.slice(0, 2)}) ${numeros.slice(2, 6)}-${numeros.slice(6)}`;
-  }
-
-  return `(${numeros.slice(0, 2)}) ${numeros.slice(2, 7)}-${numeros.slice(7)}`;
-}
-
 function preencherFormulario(dados) {
   form.nome_completo = dados.nome_completo || "";
   form.cpf = dados.cpf || "";
   form.data_nascimento = dados.data_nascimento || "";
   form.telefone = formatarTelefone(dados.telefone);
-  cpfExibicao.value = formatarCpf(dados.cpf);
+  cpfExibicao.value =
+    apenasDigitos(dados.cpf).length === 11
+      ? formatarCpf(dados.cpf)
+      : apenasDigitos(dados.cpf);
 }
 
 function mensagemDaApi(erro, padrao) {
@@ -310,50 +309,15 @@ async function carregarPerfil() {
   try {
     preencherFormulario(await obterPerfil());
   } catch (erro) {
-    dispararToast(
-      mensagemDaApi(erro, "Não foi possível carregar seus dados."),
-      "error"
-    );
+    dispararToast(mensagemDaApi(erro, "Não foi possível carregar seus dados."), "error");
   } finally {
     carregandoPerfil.value = false;
   }
 }
 
-function validarDataReal(valor) {
-  if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
-    return false;
-  }
-
-  const [ano, mes, dia] = valor.split("-").map(Number);
-
-  if (ano < 1900 || ano > new Date().getFullYear()) {
-    return false;
-  }
-
-  const data = new Date(Date.UTC(ano, mes - 1, dia));
-
-  return (
-    data.getUTCFullYear() === ano &&
-    data.getUTCMonth() === mes - 1 &&
-    data.getUTCDate() === dia &&
-    valor < dataHoje.value
-  );
-}
-
 function validarDataNascimento() {
-  if (!form.data_nascimento) {
-    erros.data_nascimento = "Informe sua data de nascimento.";
-    return false;
-  }
-
-  if (!validarDataReal(form.data_nascimento)) {
-    erros.data_nascimento = "Informe uma data real entre 01/01/1900 e ontem.";
-    form.data_nascimento = "";
-    return false;
-  }
-
-  erros.data_nascimento = "";
-  return true;
+  erros.data_nascimento = erroDataNascimento(form.data_nascimento, idadeMinima.value);
+  return !erros.data_nascimento;
 }
 
 function atualizarTelefone() {
@@ -365,24 +329,13 @@ async function validarFormulario() {
   erros.nome_completo = "";
   erros.telefone = "";
 
-  const nome = form.nome_completo.trim();
-  const nomeValido = /^[\p{L}\p{M}\s'.-]+$/u.test(nome) && nome.length >= 3;
-
-  if (!nomeValido) {
-    erros.nome_completo = "Informe um nome válido com pelo menos 3 caracteres.";
-  }
-
+  const nome = normalizarNome(form.nome_completo);
+  erros.nome_completo = erroNomePessoa(nome);
+  const nomeValido = !erros.nome_completo;
   const dataValida = validarDataNascimento();
-  const telefoneNumeros = form.telefone.replace(/\D/g, "");
-  let telefoneValido = true;
-
-  if (telefoneNumeros && (telefoneNumeros.length < 10 || telefoneNumeros.length > 11)) {
-    erros.telefone = "Informe um telefone com DDD e número válido.";
-    telefoneValido = false;
-  } else if (telefoneNumeros && /^(\d)\1+$/.test(telefoneNumeros)) {
-    erros.telefone = "Informe um telefone válido.";
-    telefoneValido = false;
-  }
+  const telefoneNumeros = apenasDigitos(form.telefone);
+  erros.telefone = erroTelefone(form.telefone, false);
+  const telefoneValido = !erros.telefone;
 
   if (!nomeValido || !dataValida || !telefoneValido) {
     dispararToast("Revise os campos destacados antes de continuar.", "error");
@@ -426,8 +379,8 @@ async function alterarSenhaUsuario() {
     errosSenha.atual = "Informe sua senha atual.";
   }
 
-  if (senhas.nova.length < 8) {
-    errosSenha.nova = "A nova senha deve ter pelo menos 8 caracteres.";
+  if (erroSenhaNova(senhas.nova)) {
+    errosSenha.nova = erroSenhaNova(senhas.nova);
   } else if (senhas.nova === senhas.atual) {
     errosSenha.nova = "A nova senha deve ser diferente da atual.";
   }
@@ -450,6 +403,7 @@ async function alterarSenhaUsuario() {
     });
 
     authStore.salvarTokens(resposta.access, resposta.refresh);
+    authStore.definirSenhaFraca(false);
 
     senhas.atual = "";
     senhas.nova = "";
