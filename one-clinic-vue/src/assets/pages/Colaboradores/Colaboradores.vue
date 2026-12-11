@@ -456,6 +456,7 @@ async function salvarColaborador(dados) {
       const payload = {
         nome_completo: dados.nome.trim(),
         cpf: String(dados.cpf || "").replace(/\D/g, ""),
+        data_nascimento: dados.data_nascimento,
         role: Number(dados.roleId),
         pode_editar_agenda:
           Number(dados.roleId) === ROLES.PROFISSIONAL

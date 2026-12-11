@@ -41,12 +41,15 @@
                 v-model.trim="form.nome"
                 type="text"
                 required
-                minlength="3"
-                maxlength="255"
+                maxlength="150"
                 autocomplete="name"
-                :disabled="isDetalhes || isEdicao || usuarioExistente"
+                :disabled="isDetalhes || isEdicao"
+                @input="erros.nome = ''"
                 placeholder="Ex.: Carlos Mendes"
               />
+              <span v-if="erros.nome" class="field-error" role="alert">{{
+                erros.nome
+              }}</span>
               <span v-if="isEdicao" class="field-hint">
                 O nome pertence à identidade global do usuário e não é alterado nesta
                 tela.
@@ -66,8 +69,29 @@
                 placeholder="000.000.000-00"
                 @input="processarCpf"
               />
-              <span class="field-hint">
+              <span v-if="erros.cpf" class="field-error" role="alert">{{
+                erros.cpf
+              }}</span>
+              <span v-else class="field-hint">
                 Se o CPF já existir, será utilizado o usuário correspondente.
+              </span>
+            </div>
+            <div v-if="isCriacao" class="form-group">
+              <label for="colaborador-nascimento">Data de nascimento</label>
+              <input
+                id="colaborador-nascimento"
+                v-model="form.data_nascimento"
+                type="date"
+                required
+                min="1900-01-02"
+                :max="dataMaxima"
+                @input="erros.data_nascimento = ''"
+              />
+              <span v-if="erros.data_nascimento" class="field-error" role="alert">
+                {{ erros.data_nascimento }}
+              </span>
+              <span v-else class="field-hint">
+                Idade mínima para esta função: {{ idadeMinima }} anos.
               </span>
             </div>
             <div v-if="isEdicao || isDetalhes" class="identity-notice">
@@ -113,6 +137,9 @@
                   Profissional
                 </option>
               </select>
+              <span v-if="erros.roleId" class="field-error" role="alert">{{
+                erros.roleId
+              }}</span>
               <span v-if="roleBloqueado && !isDetalhes" class="field-hint">
                 Somente administradores podem alterar o próprio papel.
               </span>
@@ -149,7 +176,10 @@
                       v-model="novaEspecialidade"
                       type="text"
                       list="tags-suggestions"
+                      maxlength="60"
+                      :disabled="limiteEspecialidades"
                       placeholder="Ex: Massoterapeuta..."
+                      @input="erros.especialidade = ''"
                       @keydown.enter.prevent="adicionarEspecialidade"
                     />
                     <datalist id="tags-suggestions">
@@ -162,11 +192,22 @@
                     <button
                       type="button"
                       class="btn-add-tag"
+                      :disabled="limiteEspecialidades"
                       @click="adicionarEspecialidade"
                     >
                       <i class="pi pi-plus"></i> Adicionar
                     </button>
                   </div>
+                  <span v-if="erros.especialidade" class="field-error" role="alert">
+                    {{ erros.especialidade }}
+                  </span>
+                  <span
+                    v-else-if="limiteEspecialidades && !isDetalhes"
+                    class="field-error"
+                    role="alert"
+                  >
+                    Limite de {{ MAX_ESPECIALIDADES }} especialidades atingido.
+                  </span>
                   <div
                     v-if="!isDetalhes && tagsDisponiveisFiltradas.length > 0"
                     class="quick-tags"
@@ -288,7 +329,19 @@
 <script setup>
 import { formatarDataHora } from "@/utils/datas";
 import { ref, computed, watch } from "vue";
-import api from "@/services/api.js";
+import {
+  IDADE_MINIMA_ADMIN,
+  IDADE_MINIMA_COLABORADOR,
+  dataMinimaParaIdade,
+  erroCpf,
+  erroDataNascimento,
+  erroNomePessoa,
+  formatarCpf,
+  apenasDigitos,
+  normalizarNome,
+} from "@/utils/validacoes";
+
+const MAX_ESPECIALIDADES = 50;
 const ROLES = {
   ADMIN: 1,
   SECRETARIO: 2,
@@ -329,19 +382,35 @@ const form = ref({
   id: null,
   nome: "",
   cpf: "",
+  data_nascimento: "",
   roleId: "",
   pode_editar_agenda: false,
   especialidades: [],
 });
+const erros = ref({
+  nome: "",
+  cpf: "",
+  data_nascimento: "",
+  roleId: "",
+  especialidade: "",
+});
 const exibicaoCpf = ref("");
 const novaEspecialidade = ref("");
-const usuarioExistente = ref(false);
 const isDetalhes = computed(() => props.mode === "detalhes");
 const isEdicao = computed(() => props.mode === "editar");
 const isCriacao = computed(() => props.mode === "criar");
 function permiteRole(id) {
   return props.rolesPermitidos.includes(id) || Number(form.value.roleId) === id;
 }
+const idadeMinima = computed(() =>
+  Number(form.value.roleId) === ROLES.ADMIN
+    ? IDADE_MINIMA_ADMIN
+    : IDADE_MINIMA_COLABORADOR
+);
+const dataMaxima = computed(() => dataMinimaParaIdade(idadeMinima.value));
+const limiteEspecialidades = computed(
+  () => form.value.especialidades.length >= MAX_ESPECIALIDADES
+);
 const isProfissional = computed(() => Number(form.value.roleId) === ROLES.PROFISSIONAL);
 const ativo = computed(() => Boolean(props.colaboradorEdicao?.ativo));
 const tagsDisponiveisFiltradas = computed(() => {
@@ -366,57 +435,52 @@ const subtituloModal = computed(() => {
   if (isEdicao.value) return "Atualize a função e as permissões disponíveis.";
   return "Cadastre uma pessoa para integrar a equipe da clínica.";
 });
-function aplicarMascaraCpf(valor) {
-  const numeros = String(valor || "")
-    .replace(/\D/g, "")
-    .slice(0, 11);
-  return numeros
-    .replace(/^(\d{3})(\d)/, "$1.$2")
-    .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
-    .replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
-}
-async function verificarCpfUsuario(cpfLimpo) {
-  if (cpfLimpo.length !== 11) {
-    usuarioExistente.value = false;
-    return;
-  }
-  try {
-    const res = await api.get(`/api/usuarios/buscar/?cpf=${cpfLimpo}`);
-    if (res.data && res.data.id) {
-      usuarioExistente.value = true;
-      form.value.nome = res.data.nome_completo;
-    } else {
-      usuarioExistente.value = false;
-    }
-  } catch {
-    usuarioExistente.value = false;
-  }
-}
 function processarCpf(event) {
-  exibicaoCpf.value = aplicarMascaraCpf(event.target.value);
-  form.value.cpf = exibicaoCpf.value.replace(/\D/g, "");
-  if (form.value.cpf.length === 11) {
-    verificarCpfUsuario(form.value.cpf);
-  }
+  exibicaoCpf.value = formatarCpf(event.target.value);
+  form.value.cpf = apenasDigitos(exibicaoCpf.value);
+  erros.value.cpf = "";
 }
+
+function limparErros() {
+  erros.value = { nome: "", cpf: "", data_nascimento: "", roleId: "", especialidade: "" };
+}
+
 function especialidadeJaExiste(tag) {
   const chave = tag.toLocaleLowerCase("pt-BR");
   return form.value.especialidades.some(
     (item) => String(item).trim().toLocaleLowerCase("pt-BR") === chave
   );
 }
+function validarEspecialidade(tag) {
+  if (tag.length < 3) return "A especialidade deve ter pelo menos 3 caracteres.";
+  if (tag.length > 60) return "A especialidade deve ter no máximo 60 caracteres.";
+  if (!/\p{L}/u.test(tag)) return "A especialidade deve conter letras.";
+  if (/[<>]/.test(tag)) return "A especialidade contém caracteres não permitidos.";
+  if (/(.)\1{4,}/iu.test(tag))
+    return "A especialidade contém caracteres repetidos demais.";
+  if (especialidadeJaExiste(tag)) return "Essa especialidade já foi adicionada.";
+  if (limiteEspecialidades.value) {
+    return `Limite de ${MAX_ESPECIALIDADES} especialidades atingido.`;
+  }
+  return "";
+}
+
 function adicionarEspecialidade() {
   const tag = novaEspecialidade.value.trim().replace(/\s+/g, " ");
-  if (tag && !especialidadeJaExiste(tag)) {
-    form.value.especialidades.push(tag);
-  }
+  if (!tag) return;
+  const erro = validarEspecialidade(tag);
+  erros.value.especialidade = erro;
+  if (erro) return;
+  form.value.especialidades.push(tag);
   novaEspecialidade.value = "";
 }
+
 function adicionarEspecialidadePronta(tag) {
-  if (tag && !especialidadeJaExiste(tag)) {
-    form.value.especialidades.push(tag);
-  }
+  const erro = validarEspecialidade(String(tag || "").trim());
+  erros.value.especialidade = erro;
+  if (!erro) form.value.especialidades.push(tag);
 }
+
 function removerEspecialidade(index) {
   form.value.especialidades.splice(index, 1);
 }
@@ -427,6 +491,7 @@ function carregarFormulario() {
       id: colaborador.id || null,
       nome: colaborador.nome || "",
       cpf: "",
+      data_nascimento: "",
       roleId: String(colaborador.roleId || ""),
       pode_editar_agenda: Boolean(colaborador.pode_editar_agenda),
       especialidades: Array.isArray(colaborador.especialidades)
@@ -435,12 +500,14 @@ function carregarFormulario() {
     };
     exibicaoCpf.value = "";
     novaEspecialidade.value = "";
+    limparErros();
     return;
   }
   form.value = {
     id: null,
     nome: "",
     cpf: "",
+    data_nascimento: "",
     roleId: "",
     pode_editar_agenda: false,
     especialidades: [],
@@ -470,17 +537,33 @@ function fechar() {
 }
 function salvar() {
   if (isDetalhes.value || props.salvando) return;
-  const nome = form.value.nome.trim();
-  if (nome.length < 3) return;
+
+  limparErros();
+  const nome = normalizarNome(form.value.nome);
   const roleId = Number(form.value.roleId);
-  if (![ROLES.ADMIN, ROLES.SECRETARIO, ROLES.PROFISSIONAL].includes(roleId)) return;
-  if (isCriacao.value && form.value.cpf.replace(/\D/g, "").length !== 11) return;
+
+  if (![ROLES.ADMIN, ROLES.SECRETARIO, ROLES.PROFISSIONAL].includes(roleId)) {
+    erros.value.roleId = "Selecione a função do colaborador.";
+  }
+
+  if (isCriacao.value) {
+    erros.value.nome = erroNomePessoa(nome);
+    erros.value.cpf = erroCpf(form.value.cpf);
+    erros.value.data_nascimento = erroDataNascimento(
+      form.value.data_nascimento,
+      idadeMinima.value
+    );
+  }
+
+  if (Object.values(erros.value).some(Boolean)) return;
+
   const especialidadesPayload =
     roleId === ROLES.PROFISSIONAL ? form.value.especialidades : [];
   if (isCriacao.value) {
     emit("save", {
       nome,
-      cpf: form.value.cpf.replace(/\D/g, ""),
+      cpf: apenasDigitos(form.value.cpf),
+      data_nascimento: form.value.data_nascimento,
       roleId,
       pode_editar_agenda: roleId === ROLES.PROFISSIONAL && form.value.pode_editar_agenda,
       especialidades: especialidadesPayload,
@@ -652,6 +735,13 @@ function salvar() {
   cursor: not-allowed;
   border-color: #e2e8f0;
 }
+.field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #c0392b;
+}
+
 .field-hint {
   color: #b45309;
   font-size: 11px;
