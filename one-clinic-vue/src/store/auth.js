@@ -85,6 +85,14 @@ const gravarCacheSessao = (usuario, vinculos) => {
   }
 }
 
+const lerSenhaFraca = () => {
+  try {
+    return sessionStorage.getItem('oneclinic_senha_fraca') === '1'
+  } catch {
+    return false
+  }
+}
+
 const carregarEstadoInicial = () => {
   const token = localStorage.getItem('access_token') || null
 
@@ -102,6 +110,7 @@ const carregarEstadoInicial = () => {
     clinicaAtivaId: localStorage.getItem('clinica_ativa_id') || null,
     carregandoSessao: false,
     validadaEm: 0,
+    senhaFraca: token ? lerSenhaFraca() : false,
   }
 }
 
@@ -213,6 +222,7 @@ export const useAuthStore = defineStore('auth', {
         this.definirVinculos(dados.vinculos || [])
         this.validadaEm = Date.now()
         this.persistirSessao()
+        this.definirSenhaFraca(Boolean(dados.senha_fraca))
 
         return dados
       } catch (error) {
@@ -223,6 +233,19 @@ export const useAuthStore = defineStore('auth', {
           ),
           { cause: error },
         )
+      }
+    },
+
+    definirSenhaFraca(valor) {
+      this.senhaFraca = Boolean(valor)
+      try {
+        if (this.senhaFraca) {
+          sessionStorage.setItem('oneclinic_senha_fraca', '1')
+        } else {
+          sessionStorage.removeItem('oneclinic_senha_fraca')
+        }
+      } catch {
+        return
       }
     },
 
@@ -323,7 +346,7 @@ export const useAuthStore = defineStore('auth', {
       const payload = {
         ...dados,
         cpf: String(dados.cpf || '').replace(/\D/g, ''),
-        cnpj: String(dados.cnpj || '').replace(/\D/g, ''),
+        cnpj: String(dados.cnpj || '').toUpperCase().replace(/[^0-9A-Z]/g, ''),
         telefone: String(dados.telefone || '').replace(/\D/g, ''),
         profissionais_podem_editar_agenda: Boolean(
           dados.profissionais_podem_editar_agenda,
@@ -384,6 +407,7 @@ export const useAuthStore = defineStore('auth', {
       this.clinicaAtivaId = null
       this.carregandoSessao = false
       this.validadaEm = 0
+      this.definirSenhaFraca(false)
 
       localStorage.removeItem('access_token')
       localStorage.removeItem('refresh_token')
