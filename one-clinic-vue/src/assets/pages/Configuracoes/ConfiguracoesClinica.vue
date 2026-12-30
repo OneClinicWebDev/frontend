@@ -80,6 +80,29 @@
                 </small>
               </div>
 
+              <div v-if="cnpjAlterado" class="form-group">
+                <label for="senha-confirmacao" class="form-label">
+                  Sua senha de acesso <span class="required">*</span>
+                </label>
+                <input
+                  id="senha-confirmacao"
+                  v-model="senhaConfirmacao"
+                  class="form-control"
+                  :class="{ 'has-error': erros.senha_atual }"
+                  type="password"
+                  maxlength="128"
+                  autocomplete="current-password"
+                  placeholder="Confirme sua senha para alterar o CNPJ"
+                  @input="erros.senha_atual = ''"
+                />
+                <small v-if="erros.senha_atual" class="error-message">
+                  {{ erros.senha_atual }}
+                </small>
+                <small v-else class="field-hint">
+                  O CNPJ identifica a clínica. A troca fica registrada na auditoria.
+                </small>
+              </div>
+
               <div class="form-group">
                 <label for="telefone" class="form-label">
                   Telefone principal <span class="required">*</span>
@@ -152,9 +175,9 @@
               <div>
                 <h3>Permissões da agenda</h3>
                 <p>
-                  A permissão individual de cada profissional é configurada na gestão de
-                  colaboradores e só tem efeito quando a autonomia abaixo estiver ativada.
-                  Administradores e secretários seguem as regras do sistema.
+                  A permissão individual de cada profissional é configurada na gestão
+                  de colaboradores e só tem efeito quando a autonomia abaixo estiver
+                  ativada. Administradores e secretários seguem as regras do sistema.
                 </p>
 
                 <label class="autonomia-toggle" for="autonomia_agenda">
@@ -164,8 +187,8 @@
                     type="checkbox"
                   />
                   <span>
-                    Permitir que profissionais com permissão individual editem a própria
-                    agenda
+                    Permitir que profissionais com permissão individual editem a
+                    própria agenda
                   </span>
                 </label>
               </div>
@@ -233,7 +256,10 @@ const form = reactive({
   profissionais_podem_editar_agenda: false,
 });
 
+const cnpjOriginal = ref("");
+const senhaConfirmacao = ref("");
 const erros = reactive({
+  senha_atual: "",
   razao_social: "",
   nome_fantasia: "",
   cnpj: "",
@@ -250,6 +276,9 @@ const toast = reactive({
 let toastTimer = null;
 
 const cnpjLimpo = computed(() => limparCnpj(form.cnpj));
+const cnpjAlterado = computed(
+  () => Boolean(cnpjOriginal.value) && cnpjLimpo.value !== cnpjOriginal.value
+);
 const telefoneNumeros = computed(() => apenasDigitos(form.telefone));
 
 function dispararToast(message, type = "success") {
@@ -283,6 +312,10 @@ function validarFormulario() {
   erros.cnpj = erroCnpj(form.cnpj);
   erros.telefone = erroTelefone(form.telefone);
 
+  if (cnpjAlterado.value && !senhaConfirmacao.value) {
+    erros.senha_atual = "Para alterar o CNPJ, informe sua senha de acesso.";
+  }
+
   if (form.endereco.trim().length > 255) {
     erros.endereco = "O endereço deve ter no máximo 255 caracteres.";
   }
@@ -301,6 +334,8 @@ function preencherFormulario(dados) {
   );
   autonomiaOriginal.value = form.profissionais_podem_editar_agenda;
 
+  cnpjOriginal.value = limparCnpj(form.cnpj);
+  senhaConfirmacao.value = "";
   formatarCNPJ();
   formatarTelefone();
 }
@@ -357,6 +392,7 @@ async function salvarClinica() {
       cnpj: cnpjLimpo.value,
       telefone: telefoneNumeros.value,
       endereco: form.endereco.trim(),
+      ...(cnpjAlterado.value ? { senha_atual: senhaConfirmacao.value } : {}),
     });
 
     let autonomia = autonomiaOriginal.value;
@@ -801,4 +837,4 @@ onBeforeUnmount(() => {
     transition-duration: 0.01ms !important;
   }
 }
-</style>
+</style>  
