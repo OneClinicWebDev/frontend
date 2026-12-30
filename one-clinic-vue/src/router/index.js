@@ -64,7 +64,7 @@ const routes = [
         path: 'financeiro',
         name: 'Financeiro',
         component: carregadores.Financeiro,
-        meta: { title: 'Financeiro', roles: ['ADMIN'] },
+        meta: { title: 'Financeiro', roles: ['ADMIN', 'SECRETARIO'] },
       },
       {
         path: 'colaboradores',

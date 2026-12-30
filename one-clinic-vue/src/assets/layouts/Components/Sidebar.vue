@@ -89,7 +89,7 @@
         <span>Pacotes/Procedimentos</span>
       </router-link>
       <router-link
-        v-if="isAdmin"
+        v-if="podeGerenciar"
         data-cy="menu-financeiro"
         to="/app/financeiro"
         class="nav-item"

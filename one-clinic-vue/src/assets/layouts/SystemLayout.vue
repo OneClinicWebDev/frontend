@@ -31,7 +31,7 @@ import Assistente from "@/components/AssistenteCopiloto.vue";
 const authStore = useAuthStore();
 const route = useRoute();
 const mostrarAvisoSenha = computed(
-  () => authStore.senhaFraca && route.name !== "Meu Perfil"
+  () => authStore.senhaFraca && route.name !== "Meu Perfil",
 );
 </script>
 
