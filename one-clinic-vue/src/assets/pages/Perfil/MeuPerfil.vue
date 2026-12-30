@@ -69,9 +69,7 @@
               <small v-if="erros.data_nascimento" class="error-message">
                 {{ erros.data_nascimento }}
               </small>
-              <small v-else class="field-hint"
-                >Idade mínima: {{ idadeMinima }} anos.</small
-              >
+              <small v-else class="field-hint">Idade mínima: {{ idadeMinima }} anos.</small>
             </div>
 
             <div class="form-group full-width">
@@ -100,6 +98,52 @@
             <button class="btn-save" type="submit" :disabled="loading">
               <i :class="loading ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
               {{ loading ? "Salvando..." : "Salvar alterações" }}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section v-if="authStore.clinicaAtiva" class="profile-card">
+        <div class="card-heading">
+          <div class="section-icon">
+            <i class="pi pi-phone"></i>
+          </div>
+          <div>
+            <h2>Contato profissional</h2>
+            <p>
+              Telefone usado em {{ nomeClinicaAtiva }}. Vale só para esta clínica e não altera
+              seu telefone pessoal nem seus dados em outras clínicas.
+            </p>
+          </div>
+        </div>
+
+        <form class="profile-form" novalidate @submit.prevent="salvarTelefoneVinculo">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="telefone_vinculo">Telefone profissional</label>
+              <input
+                id="telefone_vinculo"
+                v-model="telefoneVinculo"
+                class="form-control"
+                :class="{ 'has-error': erroTelefoneVinculo }"
+                type="tel"
+                inputmode="tel"
+                maxlength="15"
+                placeholder="(00) 00000-0000"
+                @input="atualizarTelefoneVinculo"
+              />
+              <small v-if="erroTelefoneVinculo" class="error-message">
+                {{ erroTelefoneVinculo }}
+              </small>
+              <small v-else class="field-hint">Opcional. Deixe vazio para remover.</small>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <span></span>
+            <button class="btn-save" type="submit" :disabled="salvandoVinculo">
+              <i :class="salvandoVinculo ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
+              {{ salvandoVinculo ? "Salvando..." : "Salvar telefone" }}
             </button>
           </div>
         </form>
@@ -150,9 +194,7 @@
               <small v-if="errosSenha.nova" class="error-message">
                 {{ errosSenha.nova }}
               </small>
-              <small v-else class="field-hint"
-                >8 a 128 caracteres, com letra, número e caractere especial.</small
-              >
+              <small v-else class="field-hint">8 a 128 caracteres, com letra, número e caractere especial.</small>
             </div>
 
             <div class="form-group">
@@ -216,7 +258,13 @@ import {
   apenasDigitos,
   dataMinimaParaIdade,
 } from "@/utils/validacoes";
-import { alterarSenha, atualizarPerfil, obterPerfil } from "@/services/conta";
+import {
+  alterarSenha,
+  atualizarMeuVinculo,
+  atualizarPerfil,
+  obterMeuVinculo,
+  obterPerfil,
+} from "@/services/conta";
 
 const authStore = useAuthStore();
 
@@ -236,6 +284,52 @@ const form = reactive({
   data_nascimento: "",
   telefone: "",
 });
+
+const salvandoVinculo = ref(false);
+const telefoneVinculo = ref("");
+const erroTelefoneVinculo = ref("");
+const nomeClinicaAtiva = computed(() => authStore.clinicaAtiva?.clinica_nome || "esta clínica");
+
+function atualizarTelefoneVinculo() {
+  telefoneVinculo.value = formatarTelefone(telefoneVinculo.value);
+  erroTelefoneVinculo.value = "";
+}
+
+async function carregarVinculo() {
+  try {
+    const dados = await obterMeuVinculo();
+    telefoneVinculo.value = formatarTelefone(dados.telefone);
+  } catch {
+    telefoneVinculo.value = "";
+  }
+}
+
+async function salvarTelefoneVinculo() {
+  erroTelefoneVinculo.value = erroTelefone(telefoneVinculo.value, false);
+
+  if (erroTelefoneVinculo.value) {
+    dispararToast("Revise o telefone profissional antes de continuar.", "error");
+    return;
+  }
+
+  salvandoVinculo.value = true;
+
+  try {
+    const dados = await atualizarMeuVinculo({
+      telefone: apenasDigitos(telefoneVinculo.value),
+    });
+    telefoneVinculo.value = formatarTelefone(dados.telefone);
+    dispararToast("Telefone profissional atualizado.");
+  } catch (erro) {
+    erroTelefoneVinculo.value = primeiroErro(erro?.response?.data?.telefone);
+    dispararToast(
+      mensagemDaApi(erro, "Não foi possível salvar o telefone profissional."),
+      "error"
+    );
+  } finally {
+    salvandoVinculo.value = false;
+  }
+}
 
 const senhas = reactive({
   atual: "",
@@ -279,10 +373,7 @@ function preencherFormulario(dados) {
   form.cpf = dados.cpf || "";
   form.data_nascimento = dados.data_nascimento || "";
   form.telefone = formatarTelefone(dados.telefone);
-  cpfExibicao.value =
-    apenasDigitos(dados.cpf).length === 11
-      ? formatarCpf(dados.cpf)
-      : apenasDigitos(dados.cpf);
+  cpfExibicao.value = apenasDigitos(dados.cpf).length === 11 ? formatarCpf(dados.cpf) : apenasDigitos(dados.cpf);
 }
 
 function mensagemDaApi(erro, padrao) {
@@ -309,14 +400,20 @@ async function carregarPerfil() {
   try {
     preencherFormulario(await obterPerfil());
   } catch (erro) {
-    dispararToast(mensagemDaApi(erro, "Não foi possível carregar seus dados."), "error");
+    dispararToast(
+      mensagemDaApi(erro, "Não foi possível carregar seus dados."),
+      "error"
+    );
   } finally {
     carregandoPerfil.value = false;
   }
 }
 
 function validarDataNascimento() {
-  erros.data_nascimento = erroDataNascimento(form.data_nascimento, idadeMinima.value);
+  erros.data_nascimento = erroDataNascimento(
+    form.data_nascimento,
+    idadeMinima.value
+  );
   return !erros.data_nascimento;
 }
 
@@ -425,7 +522,10 @@ async function alterarSenhaUsuario() {
   }
 }
 
-onMounted(carregarPerfil);
+onMounted(() => {
+  carregarPerfil();
+  carregarVinculo();
+});
 
 onBeforeUnmount(() => {
   clearTimeout(toastTimer);

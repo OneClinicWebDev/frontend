@@ -31,3 +31,13 @@ export const atualizarAutonomiaAgenda = async (valor) => {
   });
   return resposta.data;
 };
+
+export const obterMeuVinculo = async () => {
+  const resposta = await api.get("/api/colaboradores/meu-vinculo/");
+  return resposta.data;
+};
+
+export const atualizarMeuVinculo = async (payload) => {
+  const resposta = await api.patch("/api/colaboradores/meu-vinculo/", payload);
+  return resposta.data;
+};
