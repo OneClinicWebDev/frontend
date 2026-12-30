@@ -47,9 +47,7 @@
                 @input="erros.nome = ''"
                 placeholder="Ex.: Carlos Mendes"
               />
-              <span v-if="erros.nome" class="field-error" role="alert">{{
-                erros.nome
-              }}</span>
+              <span v-if="erros.nome" class="field-error" role="alert">{{ erros.nome }}</span>
               <span v-if="isEdicao" class="field-hint">
                 O nome pertence à identidade global do usuário e não é alterado nesta
                 tela.
@@ -69,9 +67,7 @@
                 placeholder="000.000.000-00"
                 @input="processarCpf"
               />
-              <span v-if="erros.cpf" class="field-error" role="alert">{{
-                erros.cpf
-              }}</span>
+              <span v-if="erros.cpf" class="field-error" role="alert">{{ erros.cpf }}</span>
               <span v-else class="field-hint">
                 Se o CPF já existir, será utilizado o usuário correspondente.
               </span>
@@ -101,6 +97,24 @@
                 colaboradores. A identidade global não pode ser alterada por este
                 formulário.
               </p>
+            </div>
+            <div class="form-group">
+              <label for="colaborador-telefone">Telefone profissional nesta clínica</label>
+              <input
+                id="colaborador-telefone"
+                :value="form.telefone"
+                type="tel"
+                inputmode="tel"
+                maxlength="15"
+                :disabled="isDetalhes"
+                placeholder="(00) 00000-0000"
+                @input="processarTelefone"
+              />
+              <span v-if="erros.telefone" class="field-error" role="alert">{{ erros.telefone }}</span>
+              <span v-else class="field-hint">
+                Vale só para esta clínica e é independente do telefone pessoal e do cadastro
+                como cliente. Opcional.
+              </span>
             </div>
             <div class="section-divider"></div>
             <div class="section-heading">
@@ -137,9 +151,7 @@
                   Profissional
                 </option>
               </select>
-              <span v-if="erros.roleId" class="field-error" role="alert">{{
-                erros.roleId
-              }}</span>
+              <span v-if="erros.roleId" class="field-error" role="alert">{{ erros.roleId }}</span>
               <span v-if="roleBloqueado && !isDetalhes" class="field-hint">
                 Somente administradores podem alterar o próprio papel.
               </span>
@@ -201,11 +213,7 @@
                   <span v-if="erros.especialidade" class="field-error" role="alert">
                     {{ erros.especialidade }}
                   </span>
-                  <span
-                    v-else-if="limiteEspecialidades && !isDetalhes"
-                    class="field-error"
-                    role="alert"
-                  >
+                  <span v-else-if="limiteEspecialidades && !isDetalhes" class="field-error" role="alert">
                     Limite de {{ MAX_ESPECIALIDADES }} especialidades atingido.
                   </span>
                   <div
@@ -336,7 +344,9 @@ import {
   erroCpf,
   erroDataNascimento,
   erroNomePessoa,
+  erroTelefone,
   formatarCpf,
+  formatarTelefone,
   apenasDigitos,
   normalizarNome,
 } from "@/utils/validacoes";
@@ -383,17 +393,12 @@ const form = ref({
   nome: "",
   cpf: "",
   data_nascimento: "",
+  telefone: "",
   roleId: "",
   pode_editar_agenda: false,
   especialidades: [],
 });
-const erros = ref({
-  nome: "",
-  cpf: "",
-  data_nascimento: "",
-  roleId: "",
-  especialidade: "",
-});
+const erros = ref({ nome: "", cpf: "", data_nascimento: "", telefone: "", roleId: "", especialidade: "" });
 const exibicaoCpf = ref("");
 const novaEspecialidade = ref("");
 const isDetalhes = computed(() => props.mode === "detalhes");
@@ -403,9 +408,7 @@ function permiteRole(id) {
   return props.rolesPermitidos.includes(id) || Number(form.value.roleId) === id;
 }
 const idadeMinima = computed(() =>
-  Number(form.value.roleId) === ROLES.ADMIN
-    ? IDADE_MINIMA_ADMIN
-    : IDADE_MINIMA_COLABORADOR
+  Number(form.value.roleId) === ROLES.ADMIN ? IDADE_MINIMA_ADMIN : IDADE_MINIMA_COLABORADOR
 );
 const dataMaxima = computed(() => dataMinimaParaIdade(idadeMinima.value));
 const limiteEspecialidades = computed(
@@ -441,8 +444,14 @@ function processarCpf(event) {
   erros.value.cpf = "";
 }
 
+function processarTelefone(event) {
+  form.value.telefone = formatarTelefone(event.target.value);
+  event.target.value = form.value.telefone;
+  erros.value.telefone = "";
+}
+
 function limparErros() {
-  erros.value = { nome: "", cpf: "", data_nascimento: "", roleId: "", especialidade: "" };
+  erros.value = { nome: "", cpf: "", data_nascimento: "", telefone: "", roleId: "", especialidade: "" };
 }
 
 function especialidadeJaExiste(tag) {
@@ -456,8 +465,7 @@ function validarEspecialidade(tag) {
   if (tag.length > 60) return "A especialidade deve ter no máximo 60 caracteres.";
   if (!/\p{L}/u.test(tag)) return "A especialidade deve conter letras.";
   if (/[<>]/.test(tag)) return "A especialidade contém caracteres não permitidos.";
-  if (/(.)\1{4,}/iu.test(tag))
-    return "A especialidade contém caracteres repetidos demais.";
+  if (/(.)\1{4,}/iu.test(tag)) return "A especialidade contém caracteres repetidos demais.";
   if (especialidadeJaExiste(tag)) return "Essa especialidade já foi adicionada.";
   if (limiteEspecialidades.value) {
     return `Limite de ${MAX_ESPECIALIDADES} especialidades atingido.`;
@@ -492,6 +500,7 @@ function carregarFormulario() {
       nome: colaborador.nome || "",
       cpf: "",
       data_nascimento: "",
+      telefone: formatarTelefone(colaborador.telefone || ""),
       roleId: String(colaborador.roleId || ""),
       pode_editar_agenda: Boolean(colaborador.pode_editar_agenda),
       especialidades: Array.isArray(colaborador.especialidades)
@@ -508,6 +517,7 @@ function carregarFormulario() {
     nome: "",
     cpf: "",
     data_nascimento: "",
+    telefone: "",
     roleId: "",
     pode_editar_agenda: false,
     especialidades: [],
@@ -555,6 +565,8 @@ function salvar() {
     );
   }
 
+  erros.value.telefone = erroTelefone(form.value.telefone, false);
+
   if (Object.values(erros.value).some(Boolean)) return;
 
   const especialidadesPayload =
@@ -564,6 +576,7 @@ function salvar() {
       nome,
       cpf: apenasDigitos(form.value.cpf),
       data_nascimento: form.value.data_nascimento,
+      telefone: form.value.telefone,
       roleId,
       pode_editar_agenda: roleId === ROLES.PROFISSIONAL && form.value.pode_editar_agenda,
       especialidades: especialidadesPayload,
@@ -573,6 +586,7 @@ function salvar() {
   emit("save", {
     id: form.value.id,
     nome,
+    telefone: form.value.telefone,
     roleId,
     pode_editar_agenda: roleId === ROLES.PROFISSIONAL && form.value.pode_editar_agenda,
     especialidades: especialidadesPayload,

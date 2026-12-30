@@ -345,6 +345,7 @@ function normalizarColaborador(item) {
     status: item.ativo ? "ativo" : "inativo",
     ativo: Boolean(item.ativo),
     pode_editar_agenda: Boolean(item.pode_editar_agenda),
+    telefone: item.telefone || "",
     primeiroAcessoPendente: Boolean(item.primeiro_acesso_pendente),
     especialidades: item.especialidades || [],
     criadoEm: item.created_at || "",
@@ -440,6 +441,7 @@ async function salvarColaborador(dados) {
   try {
     if (dados.id) {
       const payload = {
+        telefone: String(dados.telefone || "").replace(/\D/g, ""),
         role: Number(dados.roleId),
         pode_editar_agenda:
           Number(dados.roleId) === ROLES.PROFISSIONAL
@@ -457,6 +459,7 @@ async function salvarColaborador(dados) {
         nome_completo: dados.nome.trim(),
         cpf: String(dados.cpf || "").replace(/\D/g, ""),
         data_nascimento: dados.data_nascimento,
+        telefone: String(dados.telefone || "").replace(/\D/g, ""),
         role: Number(dados.roleId),
         pode_editar_agenda:
           Number(dados.roleId) === ROLES.PROFISSIONAL
