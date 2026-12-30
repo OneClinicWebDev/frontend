@@ -414,6 +414,8 @@ const montarPayload = (dados) => {
     payload.cpf = apenasDigitos(dados.cpf);
     payload.nome_completo = String(dados.nome || "").trim();
     payload.data_nascimento = dados.data_nascimento || null;
+  } else if (dados.identidade) {
+    Object.assign(payload, dados.identidade);
   }
 
   return payload;

@@ -73,7 +73,7 @@
                         data-campo="nome"
                         required
                         maxlength="150"
-                        :disabled="isDetalhes || mode === 'editar'"
+                        :disabled="isDetalhes || (mode === 'editar' && !podeEditarIdentidade)"
                         placeholder="Ex: João da Silva"
                       />
                       <span class="error-feedback">{{
@@ -87,11 +87,15 @@
                         :value="form.cpf"
                         @input="processarCpf"
                         data-campo="cpf"
-                        required
-                        pattern=".{14,14}"
+                        :required="mode === 'criar'"
+                        :pattern="mode === 'editar' ? '.{0,14}' : '.{14,14}'"
                         maxlength="14"
-                        :disabled="isDetalhes || mode === 'editar'"
-                        placeholder="000.000.000-00"
+                        :disabled="isDetalhes || (mode === 'editar' && !podeEditarCpf)"
+                        :placeholder="
+                          mode === 'editar' && podeEditarCpf
+                            ? `Atual: ${clienteEdicao?.usuario_cpf || ''} (digite para corrigir)`
+                            : '000.000.000-00'
+                        "
                       />
                       <span class="error-feedback">{{
                         errosCampo.cpf || "O CPF deve conter os 11 números."
@@ -113,13 +117,15 @@
                         :required="exigirCompleto"
                         min="1900-01-02"
                         :max="dataMaximaNascimento"
-                        :disabled="isDetalhes || mode === 'editar'"
+                        :disabled="isDetalhes || (mode === 'editar' && !podeEditarIdentidade)"
                       />
                       <span class="error-feedback">{{
                         errosCampo.data_nascimento ||
                         "Informe uma data de nascimento válida."
                       }}</span>
-                      <span v-if="mode !== 'editar'" class="dica-campo"
+                      <span
+                        v-if="mode !== 'editar'"
+                        class="dica-campo"
                         >Idade mínima: {{ IDADE_MINIMA_CLIENTE }} anos.</span
                       >
                       <span
@@ -130,8 +136,13 @@
                           font-size: 12px;
                           opacity: 0.7;
                         "
-                        >Nome, CPF e nascimento são dados globais da pessoa e só ela
-                        altera, pelo próprio perfil.</span
+                        >{{
+                          podeEditarIdentidade
+                            ? "Esta pessoa ainda não tem senha própria: você pode corrigir nome e nascimento" +
+                              (podeEditarCpf ? " e o CPF." : ". O CPF só o administrador corrige.")
+                            : clienteEdicao?.identidade_motivo ||
+                              "Nome, CPF e nascimento só são alterados pela própria pessoa, no perfil."
+                        }}</span
                       >
                     </div>
                     <div class="form-group flex-1">
@@ -659,13 +670,30 @@ const definirValidade = (campo, mensagem) => {
   if (el) el.setCustomValidity(mensagem);
 };
 
+const podeEditarIdentidade = computed(
+  () => props.mode === "editar" && Boolean(props.clienteEdicao?.identidade_editavel)
+);
+const podeEditarCpf = computed(
+  () => props.mode === "editar" && Boolean(props.clienteEdicao?.cpf_editavel)
+);
+
 const validarCamposPadrao = () => {
   const novo = props.mode !== "editar";
-  definirValidade("nome", novo ? erroNomePessoa(form.value.nome) : "");
-  definirValidade("cpf", novo ? erroCpf(form.value.cpf) : "");
+  const nomeMudou =
+    podeEditarIdentidade.value &&
+    form.value.nome !== (props.clienteEdicao?.usuario_nome || "");
+  const nascMudou =
+    podeEditarIdentidade.value &&
+    form.value.data_nascimento &&
+    form.value.data_nascimento !== (props.clienteEdicao?.data_nascimento || "");
+  definirValidade("nome", novo || nomeMudou ? erroNomePessoa(form.value.nome) : "");
+  definirValidade(
+    "cpf",
+    novo || (podeEditarCpf.value && form.value.cpf) ? erroCpf(form.value.cpf) : ""
+  );
   definirValidade(
     "data_nascimento",
-    novo && (form.value.data_nascimento || exigirCompleto.value)
+    (novo && (form.value.data_nascimento || exigirCompleto.value)) || nascMudou
       ? erroDataNascimento(form.value.data_nascimento, IDADE_MINIMA_CLIENTE)
       : ""
   );
@@ -882,7 +910,7 @@ const processarCep = (event) => {
 const formDoCliente = (cliente) => ({
   id: cliente.id,
   nome: cliente.usuario_nome || "",
-  cpf: cliente.usuario_cpf || "",
+  cpf: cliente.cpf_editavel ? "" : cliente.usuario_cpf || "",
   data_nascimento: cliente.data_nascimento || "",
   telefone: aplicarMascaraTelefone(cliente.telefone || ""),
   email: cliente.email || "",
@@ -1034,8 +1062,27 @@ const salvar = () => {
     return;
   }
 
+  const identidade = {};
+
+  if (podeEditarIdentidade.value) {
+    if (form.value.nome !== (props.clienteEdicao?.usuario_nome || "")) {
+      identidade.nome_completo = form.value.nome.replace(/\s+/g, " ").trim();
+    }
+
+    if (
+      form.value.data_nascimento &&
+      form.value.data_nascimento !== (props.clienteEdicao?.data_nascimento || "")
+    ) {
+      identidade.data_nascimento = form.value.data_nascimento;
+    }
+  }
+
+  if (podeEditarCpf.value && form.value.cpf) {
+    identidade.cpf = form.value.cpf.replace(/\D/g, "");
+  }
+
   gravador.imediato(chaveAtual(), form.value);
-  emit("save", { ...form.value });
+  emit("save", { ...form.value, identidade });
 };
 </script>
 
