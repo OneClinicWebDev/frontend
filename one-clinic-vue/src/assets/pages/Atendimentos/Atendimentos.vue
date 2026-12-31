@@ -135,6 +135,7 @@
             @cancelar="abrirAcao('cancelar', $event)"
             @falta="abrirAcao('falta', $event)"
             @concluir="abrirAcao('concluir', $event)"
+            @consumo="abrirConsumo"
           />
         </TransitionGroup>
       </section>
@@ -144,6 +145,13 @@
         <p>Nenhum atendimento encontrado com os filtros atuais.</p>
       </div>
     </main>
+
+    <ConsumoAtendimentoModal
+      :aberto="consumoAberto"
+      :agendamento-id="consumoAgendamentoId"
+      @fechar="consumoAberto = false"
+      @salvo="dispararToast"
+    />
 
     <AtendimentoModal
       :is-open="detalhesAberto"
@@ -210,6 +218,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AtendimentoCard from "./components/AtendimentoCard.vue";
+import ConsumoAtendimentoModal from "./components/ConsumoAtendimentoModal.vue";
 import AtendimentoModal from "./components/AtendimentoModal.vue";
 import AgendaFormModal from "../Agenda/components/AgendaFormModal.vue";
 import AgendaAcaoModal from "../Agenda/components/AgendaAcaoModal.vue";
@@ -638,6 +647,14 @@ const abrirModalEdicao = (atendimento) => {
   };
 
   formAberto.value = true;
+};
+
+const consumoAberto = ref(false);
+const consumoAgendamentoId = ref(null);
+
+const abrirConsumo = (atendimento) => {
+  consumoAgendamentoId.value = atendimento.id;
+  consumoAberto.value = true;
 };
 
 const abrirModalDetalhes = (atendimento) => {

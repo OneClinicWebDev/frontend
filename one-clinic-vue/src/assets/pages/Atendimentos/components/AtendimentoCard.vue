@@ -35,6 +35,14 @@
             <i class="pi pi-pencil"></i> Editar
           </button>
 
+          <button
+            v-if="atendimento.status === 'concluido'"
+            class="dropdown-item"
+            @click.stop="emitirAcao('consumo')"
+          >
+            <i class="pi pi-box"></i> Consumo de materiais
+          </button>
+
           <template
             v-if="
               podeEncerrar &&
@@ -146,7 +154,14 @@ const props = defineProps({
   podeEncerrar: Boolean,
 });
 
-const emit = defineEmits(["detalhes", "editar", "cancelar", "falta", "concluir"]);
+const emit = defineEmits([
+  "detalhes",
+  "editar",
+  "cancelar",
+  "falta",
+  "concluir",
+  "consumo",
+]);
 const isMenuAberto = ref(false);
 
 const toggleMenu = () => {
