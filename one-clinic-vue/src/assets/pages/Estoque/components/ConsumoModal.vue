@@ -52,7 +52,38 @@
           </tbody>
         </table>
       </div>
-      <label v-if="podeAjustar && consumo.status !== 'DEVOLVIDO'" class="g-campo">
+      <div
+        v-if="podeAjustar && consumo.status !== 'DEVOLVIDO'"
+        class="g-parte"
+        style="margin-top: 12px"
+      >
+        <div class="g-parte-topo"><strong>Incluir outro produto usado</strong></div>
+        <div class="g-linha-2">
+          <label class="g-campo">
+            <span>Produto</span>
+            <select v-model="novo.produto" :disabled="enviando">
+              <option value="">Selecione</option>
+              <option v-for="p in produtosDisponiveis" :key="p.id" :value="p.id">
+                {{ p.nome }} ({{ formatarQuantidade(p.saldo) }} {{ p.unidade }})
+              </option>
+            </select>
+          </label>
+          <label class="g-campo">
+            <span>Quantidade usada</span>
+            <input
+              v-model="novo.quantidade"
+              type="text"
+              inputmode="decimal"
+              :disabled="enviando"
+            />
+          </label>
+        </div>
+      </div>
+      <label
+        v-if="podeAjustar && consumo.status !== 'DEVOLVIDO'"
+        class="g-campo"
+        style="margin-top: 12px"
+      >
         <span
           >Motivo do ajuste
           <small>(obrigatório se mudar mais de 50% ou incluir item novo)</small></span
@@ -93,7 +124,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import ModalBase from "@/components/gestao/ModalBase.vue";
 import { estoqueApi } from "@/services/gestao";
 import {
@@ -116,6 +147,12 @@ const props = defineProps({
 const emit = defineEmits(["fechar", "salvo"]);
 
 const finais = reactive({});
+const novo = reactive({ produto: "", quantidade: "" });
+const produtos = ref([]);
+const produtosDisponiveis = computed(() => {
+  const usados = new Set((props.consumo?.itens || []).map((i) => i.produto));
+  return produtos.value.filter((p) => !usados.has(p.id));
+});
 const motivo = ref("");
 const erroGeral = ref("");
 const enviando = ref(false);
@@ -130,6 +167,15 @@ watch(
     });
     motivo.value = "";
     erroGeral.value = "";
+    Object.assign(novo, { produto: "", quantidade: "" });
+    if (props.podeAjustar && !produtos.value.length) {
+      estoqueApi
+        .produtosLeves("")
+        .then((lista) => {
+          produtos.value = Array.isArray(lista) ? lista : [];
+        })
+        .catch(() => {});
+    }
   }
 );
 
@@ -160,6 +206,27 @@ const ajustar = async () => {
     itens.push({
       produto: item.produto,
       quantidade: paraApi(lerNumero(finais[item.id]), 3),
+    });
+  }
+  if (novo.produto || novo.quantidade) {
+    const produto = produtos.value.find((p) => p.id === novo.produto);
+    if (!produto) {
+      erroGeral.value = "Selecione o produto que deseja incluir ou limpe a quantidade.";
+      return;
+    }
+    const mensagem = erroQuantidade(
+      novo.quantidade,
+      "a quantidade do produto incluído",
+      0.001,
+      9999
+    );
+    if (mensagem) {
+      erroGeral.value = `${produto.nome}: ${mensagem}`;
+      return;
+    }
+    itens.push({
+      produto: produto.id,
+      quantidade: paraApi(lerNumero(novo.quantidade), 3),
     });
   }
   enviando.value = true;
